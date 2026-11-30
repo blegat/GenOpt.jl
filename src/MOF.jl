@@ -7,7 +7,18 @@
 # writer dispatch through open generic functions, so GenOpt can extend them
 # without replacing either implementation.
 
+import JSON
+
 const _MOF = MOI.FileFormats.MOF
+
+# Keep the keys concrete so inserting arbitrary values works with JuliaC trim.
+function _mof_object(pairs::Pair{String}...)
+    object = JSON.Object{String,Any}()
+    for (key, value) in pairs
+        object[key] = value
+    end
+    return object
+end
 
 function _mof_function_type(::Type{MOI.ScalarAffineFunction{T}}) where {T}
     return "ScalarAffineFunction"
@@ -79,12 +90,12 @@ function _mof_generator_to_object(
 ) where {F}
     template =
         _MOF.moi_to_object(_encode_mof_template(generator.func), name_map)
-    return (
-        type = type,
-        function_type = _mof_function_type(F),
-        root = template.root,
-        node_list = template.node_list,
-        iterators = _mof_iterator_to_object.(generator.iterators),
+    return _mof_object(
+        "type" => type,
+        "function_type" => _mof_function_type(F),
+        "root" => template.root,
+        "node_list" => template.node_list,
+        "iterators" => _mof_iterator_to_object.(generator.iterators),
     )
 end
 
@@ -107,14 +118,14 @@ function _MOF.moi_to_object(
 end
 
 function _mof_iterator_value_to_object(value::Tuple)
-    return (
-        type = "GenOptTuple",
+    return _mof_object(
+        "type" => "GenOptTuple",
         # A vector, as JSON writes it, rather than a tuple of any type
-        values = Any[_mof_iterator_value_to_object(v) for v in value],
+        "values" => Any[_mof_iterator_value_to_object(v) for v in value],
     )
 end
 function _mof_iterator_value_to_object(value::Symbol)
-    return (type = "GenOptSymbol", value = string(value))
+    return _mof_object("type" => "GenOptSymbol", "value" => string(value))
 end
 _mof_iterator_value_to_object(value) = value
 
@@ -123,11 +134,11 @@ function _mof_iterator_to_object(iterator::Iterator{T}) where {T<:Integer}
     if length(values) >= 2
         step = values[2] - values[1]
         if all(i -> values[i] - values[i-1] == step, 2:length(values))
-            return (
-                type = "GenOptRangeIterator",
-                start = first(values),
-                step = step,
-                length = length(values),
+            return _mof_object(
+                "type" => "GenOptRangeIterator",
+                "start" => first(values),
+                "step" => step,
+                "length" => length(values),
             )
         end
     end
@@ -139,9 +150,9 @@ function _mof_iterator_to_object(iterator::Iterator)
 end
 
 function _mof_explicit_iterator_to_object(iterator::Iterator)
-    return (
-        type = "GenOptExplicitIterator",
-        values = _mof_iterator_value_to_object.(iterator.values),
+    return _mof_object(
+        "type" => "GenOptExplicitIterator",
+        "values" => _mof_iterator_value_to_object.(iterator.values),
     )
 end
 

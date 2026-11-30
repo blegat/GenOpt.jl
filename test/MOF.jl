@@ -123,6 +123,17 @@ function test_quadratic_nonlinear_and_explicit_iterators()
     MOI.set(source, MOI.ObjectiveSense(), MOI.MIN_SENSE)
     MOI.set(source, MOI.ObjectiveFunction{typeof(objective)}(), objective)
 
+    object = MOI.FileFormats.MOF.moi_to_object(
+        generator,
+        Dict(xi => "x[$i]" for (i, xi) in enumerate(x)),
+    )
+    Object = GenOpt.JSON.Object{String,Any}
+    @test object isa Object
+    iterator = only(object["iterators"])
+    @test iterator isa Object
+    @test all(value -> value isa Object, iterator["values"])
+    @test all(value -> value["values"][2] isa Object, iterator["values"])
+
     text, destination = _round_trip(source)
     @test occursin("ScalarQuadraticFunction", text)
     @test occursin("ScalarNonlinearFunction", text)
