@@ -2,6 +2,7 @@ name = "MyApp"
 uuid = "db720973-4501-4752-a6cf-243dbe42b2b4"
 
 [deps]
+Bzip2_jll = "6e34b625-4abd-537c-b88f-471c36dfa7a0"
 GenOpt = "f2c049d8-7489-4223-990c-4f1c121a4cde"
 MathOptInterface = "b8f27783-ece8-5eb3-8dc8-9495eed66fee"
 
@@ -9,6 +10,7 @@ MathOptInterface = "b8f27783-ece8-5eb3-8dc8-9495eed66fee"
 GenOpt = {path = "../../.."}
 
 [compat]
+Bzip2_jll = "=1.0.9"
 GenOpt = "0.2"
 MathOptInterface = "1.51"
 julia = "1.10"

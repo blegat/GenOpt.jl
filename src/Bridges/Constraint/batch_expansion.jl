@@ -125,7 +125,7 @@ struct _BatchKernelColumn{T}
 end
 Base.@nospecializeinfer function _batch_kernel_column(
     ::Type{T},
-    @nospecialize(value)
+    @nospecialize(value),
 )::_BatchKernelColumn{T} where {T}
     if value isa Base.RefValue{T}
         return _BatchKernelColumn(T[value[]], 0, 0)
@@ -146,7 +146,7 @@ end
 
 Base.@nospecializeinfer function _batch_convert(
     ::Type{T},
-    @nospecialize(value)
+    @nospecialize(value),
 )::Union{Base.RefValue{T},Vector{T},_BatchAxis{T}} where {T}
     if value isa Base.RefValue{T}
         return value
@@ -210,7 +210,7 @@ function _batch_copy_column(::Type{T}, values::Vector{S}) where {T,S}
 end
 Base.@nospecializeinfer function _batch_rows(
     ::Type{T},
-    @nospecialize(value)
+    @nospecialize(value),
 )::Int where {T}
     if value isa Base.RefValue{T}
         return 0
@@ -258,7 +258,7 @@ Base.@nospecializeinfer function _batch_binary_values(
     ::Type{T},
     op::Symbol,
     @nospecialize(a),
-    @nospecialize(b)
+    @nospecialize(b),
 )::Union{Base.RefValue{T},Vector{T}} where {T}
     aa, bb = _batch_convert(T, a), _batch_convert(T, b)
     rows_a, rows_b = _batch_rows(T, aa), _batch_rows(T, bb)
@@ -304,7 +304,7 @@ end
 Base.@nospecializeinfer function _batch_unary_values(
     ::Type{T},
     op::Symbol,
-    @nospecialize(value)
+    @nospecialize(value),
 )::Union{Base.RefValue{T},Vector{T}} where {T}
     converted = _batch_convert(T, value)
     rows = _batch_rows(T, converted)
@@ -340,7 +340,7 @@ end
 Base.@nospecializeinfer function _batch_apply(
     @nospecialize(f),
     @nospecialize(a),
-    @nospecialize(b)
+    @nospecialize(b),
 )
     A, B = _batch_input_type(a), _batch_input_type(b)
     if A === Any || B === Any
@@ -364,7 +364,7 @@ Base.@nospecializeinfer function _batch_apply(
 end
 Base.@nospecializeinfer function _batch_apply(
     @nospecialize(f),
-    @nospecialize(a)
+    @nospecialize(a),
 )
     if f === _to_index
         return _batch_convert(Int, a)
@@ -449,7 +449,7 @@ end
 Base.@nospecializeinfer function _batch_lookup_one(
     ::Type{T},
     collection::C,
-    @nospecialize(index)
+    @nospecialize(index),
 )::Union{Base.RefValue{T},Vector{T}} where {T,C}
     converted = _batch_convert(Int, index)
     column = _batch_kernel_column(Int, converted)
@@ -475,7 +475,7 @@ Base.@nospecializeinfer function _batch_lookup_two(
     ::Type{T},
     collection::C,
     @nospecialize(first),
-    @nospecialize(second)
+    @nospecialize(second),
 )::Union{Base.RefValue{T},Vector{T}} where {T,C}
     aa, bb = _batch_convert(Int, first), _batch_convert(Int, second)
     rows = max(_batch_rows(Int, aa), _batch_rows(Int, bb))
@@ -634,7 +634,7 @@ struct _BatchPolynomial{T}
 end
 Base.@nospecializeinfer function _batch_constant(
     ::Type{T},
-    @nospecialize(value)
+    @nospecialize(value),
 )::_BatchPolynomial{T} where {T}
     return _BatchPolynomial{T}(
         _batch_convert(T, value),
@@ -644,7 +644,7 @@ Base.@nospecializeinfer function _batch_constant(
 end
 Base.@nospecializeinfer function _batch_scale(
     p::_BatchPolynomial{T},
-    @nospecialize(scale)
+    @nospecialize(scale),
 )::_BatchPolynomial{T} where {T}
     return _BatchPolynomial{T}(
         _batch_apply(*, p.constant, scale),

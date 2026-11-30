@@ -267,12 +267,12 @@ function _check_filter_scope(value, iterators)
 end
 
 Base.@nospecializeinfer function _check_sum_filter(
-    @nospecialize(func::SumGenerator)
+    @nospecialize(func::SumGenerator),
 )
     return
 end
 Base.@nospecializeinfer function _check_sum_filter(
-    @nospecialize(func::FilteredSumGenerator)
+    @nospecialize(func::FilteredSumGenerator),
 )
     return _check_filter_scope(func.filter, func.iterators)
 end
@@ -302,7 +302,7 @@ end
 # A callback returning false stops the traversal early.
 Base.@nospecializeinfer function _foreach_sum_term(
     f::F,
-    @nospecialize(func::_AnySumGenerator)
+    @nospecialize(func::_AnySumGenerator),
 )::Bool where {F}
     _check_sum_filter(func)
     sizes = length.(func.iterators)
