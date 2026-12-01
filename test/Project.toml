@@ -1,4 +1,5 @@
 [deps]
+Bzip2_jll = "6e34b625-4abd-537c-b88f-471c36dfa7a0"
 ExaModels = "1037b233-b668-4ce9-9b63-f9f681f55dd2"
 GenOpt = "f2c049d8-7489-4223-990c-4f1c121a4cde"
 HiGHS = "87dc4568-4c63-4d18-b0c0-bb2238e4078b"
@@ -11,3 +12,6 @@ Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [sources]
 GenOpt = {path = ".."}
+
+[compat]
+Bzip2_jll = "=1.0.9"
