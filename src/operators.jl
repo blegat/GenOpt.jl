@@ -165,6 +165,8 @@ _expr(f::ExprTemplate) = f.expr
 _expr(f::Number) = f
 
 _variable_ref_type(f::JuMP.AbstractJuMPScalar) = JuMP.variable_ref_type(f)
+# Numeric templates have no variables: their default V is a placeholder.
+_variable_ref_type(::ExprTemplate{<:Number}) = nothing
 _variable_ref_type(::IteratorValues) = nothing
 _variable_ref_type(::Number) = nothing
 
