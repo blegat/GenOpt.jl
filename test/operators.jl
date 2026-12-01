@@ -45,6 +45,19 @@ function _test_template(et, values)
     end
 end
 
+function test_iterator_value_type_inference()
+    for values in ([1, 2], [1.0, 2.0], Int[], Float64[])
+        T = eltype(values)
+        i = GenOpt.iterator(values)
+        @test i isa GenOpt.IteratorValues{T}
+        @test (@inferred GenOpt._type(i)) === T
+        @test (@inferred GenOpt.prepare(i)) isa JuMP.NonlinearExpr
+        expression = @inferred i + one(T)
+        @test expression isa GenOpt.ExprTemplate{T}
+    end
+    return
+end
+
 function test_variable_vect()
     model = JuMP.Model()
     JuMP.@variable(model, x[1:3])
