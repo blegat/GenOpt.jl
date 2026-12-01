@@ -215,17 +215,24 @@ function _merge_exprs(x, y)
     iterators
 end
 
-function _multivariate(f, op, x, y)
+function _multivariate(f::F, op, x, y) where {F}
     V = something(
         _variable_ref_type(x),
         _variable_ref_type(y),
         JuMP.VariableRef, # FIXME needed if both are iterators
     )
     x_expr, y_expr, iterators = _merge_exprs(x, y)
-    if op == :^ && y == 1
+    if f === (^) && y isa Real && y == 1
         E = _type(x)
-    elseif op == :^ && y == 2
+    elseif f === (^) && y isa Real && y == 2
         E = MA.promote_operation(*, _type(x), _type(x))
+    elseif f === (^) && (
+        _type(x) <: JuMP.AbstractJuMPScalar ||
+        _type(y) <: JuMP.AbstractJuMPScalar
+    )
+        # A symbolic exponent has no statically known polynomial degree.
+        # Avoid executing dummy expressions in MA's promotion fallback.
+        E = JuMP.GenericNonlinearExpr{V}
     else
         E = MA.promote_operation(f, _type(x), _type(y))
     end

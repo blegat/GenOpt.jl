@@ -263,6 +263,21 @@ function test_jump_function_type()
     return
 end
 
+function test_symbolic_exponent_type_inference()
+    model = JuMP.Model()
+    JuMP.@variable(model, x[1:2])
+    i = GenOpt.iterator([1, 2])
+    for base in (x[1], x[i], x[i] + 1, x[i]^2)
+        expression = @inferred base^i
+        @test expression isa GenOpt.ExprTemplate{JuMP.NonlinearExpr}
+        @test expression.expr.head == :^
+    end
+    @test (x[i]^1) isa GenOpt.ExprTemplate{JuMP.VariableRef}
+    @test (x[i]^2) isa GenOpt.ExprTemplate{JuMP.QuadExpr}
+    @test (i^2) isa GenOpt.ExprTemplate{Int}
+    return
+end
+
 function test_lazy_sum_promotion()
     model = JuMP.Model()
     JuMP.@variable(model, x[1:3])
