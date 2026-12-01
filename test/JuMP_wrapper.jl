@@ -95,6 +95,12 @@ function test_extension_variable_arrays()
         i = GenOpt.iterator(1:2)
         template = array[i, 1]
         @test template isa GenOpt.ExprTemplate{V,V}
+        numeric = i + 1
+        @test GenOpt._variable_ref_type(numeric) === nothing
+        for mixed in (numeric * template, template * numeric)
+            @test mixed isa GenOpt.ExprTemplate{JuMP.GenericAffExpr{T,V},V}
+            @test JuMP.variable_ref_type(mixed) === V
+        end
         generator = GenOpt.ExprGenerator(template)
         constraint =
             JuMP.build_constraint(error, generator, MOI.Nonnegatives(2))
