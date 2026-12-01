@@ -191,7 +191,7 @@ function _reindex(expr::JuMP.GenericNonlinearExpr{V}, positions) where {V}
         sizehint!(destination, length(source))
         for arg in source
             if arg isa IteratorIndex
-                push!(destination, IteratorIndex(positions[arg.value]))
+                push!(destination, _reindex(arg, positions))
             elseif arg isa JuMP.GenericNonlinearExpr
                 # JuMP requires nested expressions to have the root's V.
                 # Numeric iterator templates may still carry a placeholder.
