@@ -165,6 +165,8 @@ _expr(f::ExprTemplate) = f.expr
 _expr(f::Number) = f
 
 _variable_ref_type(f::JuMP.AbstractJuMPScalar) = JuMP.variable_ref_type(f)
+# Numeric templates have no variables: their default V is a placeholder.
+_variable_ref_type(::ExprTemplate{<:Number}) = nothing
 _variable_ref_type(::IteratorValues) = nothing
 _variable_ref_type(::Number) = nothing
 
@@ -182,10 +184,28 @@ function _reindex(index::IteratorIndex, positions)
     return IteratorIndex(positions[index.value])
 end
 function _reindex(expr::JuMP.GenericNonlinearExpr{V}, positions) where {V}
-    return JuMP.GenericNonlinearExpr{V}(
-        expr.head,
-        Any[_reindex(arg, positions) for arg in expr.args],
-    )
+    result = JuMP.GenericNonlinearExpr{V}(expr.head)
+    stack = Tuple{Vector{Any},Vector{Any}}[(expr.args, result.args)]
+    while !isempty(stack)
+        source, destination = pop!(stack)
+        sizehint!(destination, length(source))
+        for arg in source
+            if arg isa IteratorIndex
+                push!(destination, IteratorIndex(positions[arg.value]))
+            elseif arg isa JuMP.GenericNonlinearExpr
+                # JuMP requires nested expressions to have the root's V.
+                # Numeric iterator templates may still carry a placeholder.
+                child = JuMP.GenericNonlinearExpr{V}(arg.head)
+                push!(destination, child)
+                push!(stack, (arg.args, child.args))
+            else
+                # These leaves were validated when the source was built.
+                # Retain them, including their actual variable references.
+                push!(destination, arg)
+            end
+        end
+    end
+    return result
 end
 
 function _compatible_mappings(a::Iterator, b::Iterator)
@@ -729,8 +749,16 @@ Base.getindex(v::Array, i::_ScalarWithIterator) = _getindex(v, i)
 _push_indices!(indices, _) = indices
 _push_indices!(indices, i::IteratorIndex) = push!(indices, i)
 function _push_indices!(indices, e::JuMP.GenericNonlinearExpr)
-    for arg in e.args
-        _push_indices!(indices, arg)
+    stack = Any[e]
+    while !isempty(stack)
+        arg = pop!(stack)
+        if arg isa IteratorIndex
+            push!(indices, arg)
+        elseif arg isa JuMP.GenericNonlinearExpr
+            for i in length(arg.args):-1:1
+                push!(stack, arg.args[i])
+            end
+        end
     end
     return indices
 end

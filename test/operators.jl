@@ -66,6 +66,45 @@ function test_variable_vect()
     return
 end
 
+function test_reindex_nested_numeric_placeholder()
+    model = JuMP.GenericModel{Float32}()
+    JuMP.@variable(model, x)
+    V = typeof(x)
+    numeric = JuMP.GenericNonlinearExpr{JuMP.VariableRef}(
+        :+,
+        GenOpt.IteratorIndex(1),
+        2,
+    )
+    expression = JuMP.GenericNonlinearExpr{V}(:*, x, numeric)
+    indexed = @inferred GenOpt._reindex(expression, [2])
+    @test indexed isa JuMP.GenericNonlinearExpr{V}
+    @test indexed.args[1] === x
+    @test indexed.args[2] isa JuMP.GenericNonlinearExpr{V}
+    @test indexed.args[2].args[1].value == 2
+    @test numeric.args[1].value == 1
+    @test expression.args[2] === numeric
+    return
+end
+
+function test_iterative_iterator_index_traversal()
+    expression = JuMP.NonlinearExpr(
+        :+,
+        GenOpt.IteratorIndex(2),
+        JuMP.NonlinearExpr(:*, GenOpt.IteratorIndex(1), 3),
+        GenOpt.IteratorIndex(2),
+    )
+    for _ in 1:10_000
+        expression = JuMP.NonlinearExpr(:-, expression)
+    end
+    indices =
+        @inferred GenOpt._push_indices!(GenOpt.IteratorIndex[], expression)
+    @test getfield.(indices, :value) == [2, 1, 2]
+    indexed = @inferred GenOpt._reindex(expression, [3, 4])
+    indices = GenOpt._push_indices!(GenOpt.IteratorIndex[], indexed)
+    @test getfield.(indices, :value) == [4, 3, 4]
+    return
+end
+
 # Indexing a `DenseAxisArray` of variables by an iterator, the way the OPF example builds its
 # model: `@variable(model, va[keys(ref[:bus])])` is indexed by the PowerModels component ids,
 # so the axis is a `Dict` lookup rather than `1:n`, and the constraints index it both directly
