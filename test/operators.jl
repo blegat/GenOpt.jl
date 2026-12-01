@@ -87,6 +87,15 @@ function test_reindex_nested_numeric_placeholder()
 end
 
 function test_iterative_iterator_index_traversal()
+    index = GenOpt.IteratorIndex(2)
+    @test GenOpt._reindex(index, [3, 4]) === GenOpt.IteratorIndex(4)
+    @test GenOpt._reindex(3, [3, 4]) === 3
+    indices = GenOpt.IteratorIndex[]
+    @test GenOpt._push_indices!(indices, 3) === indices
+    @test isempty(indices)
+    @test GenOpt._push_indices!(indices, index) === indices
+    @test indices == [index]
+
     expression = JuMP.NonlinearExpr(
         :+,
         GenOpt.IteratorIndex(2),
