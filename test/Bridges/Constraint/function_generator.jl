@@ -1500,6 +1500,28 @@ function test_solve_hyperrectangle()
     return
 end
 
+function test_jump_hyperrectangle()
+    # JuMP uses `full_bridge_optimizer` so this needs `SplitHyperRectangleBridge`
+    # to check `is_coefficient_type`, fixed in MathOptInterface.
+    model = JuMP.Model(HiGHS.Optimizer)
+    JuMP.set_silent(model)
+    JuMP.add_bridge(model, GenOpt.FunctionGeneratorBridge)
+    JuMP.@variable(model, x[1:3])
+    a, b = [1, 2, 3], [2, 3, 1]
+    l, u = [-1.0, -2.0, -3.0], [1.0, 2.0, 3.0]
+    JuMP.@constraint(
+        model,
+        [i in 1:3],
+        l[i] <= x[a[i]] - x[b[i]] <= u[i],
+        container = GenOpt.ParametrizedArray,
+    )
+    JuMP.@objective(model, Max, x[1] - x[3])
+    JuMP.optimize!(model)
+    @test JuMP.termination_status(model) == MOI.OPTIMAL
+    @test JuMP.objective_value(model) ≈ 3.0
+    return
+end
+
 function test_add_constraints_per_row_sets()
     # A nonlinear function goes through the row-by-row expansion while an
     # affine function goes through the batched expansion.
