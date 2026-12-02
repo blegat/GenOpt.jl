@@ -93,6 +93,11 @@ function _iterator_value_type(values::Vector{T}, index::Int) where {T}
     return isempty(values) ? fieldtype(T, index) : typeof(first(values)[index])
 end
 
+function _iterator_value_type(values::_IteratorRows, index::Int)
+    column = values.columns[index]
+    return isempty(column) ? eltype(column) : typeof(first(column))
+end
+
 function IteratorValues(iterators::Iterators, index::IteratorIndex, column::Int)
     T = _iterator_value_type(iterators[index.value].values, column)
     return IteratorValues{T}(iterators, index, column)
@@ -374,7 +379,7 @@ end
 function _raw_moi_function(s::LazySum{E}) where {E}
     return SumGenerator{_sum_function_type(E)}(
         JuMP.moi_function(s.expr),
-        s.iterators,
+        _materialize!(s.iterators),
     )
 end
 
@@ -398,7 +403,7 @@ end
 function _raw_moi_function(s::FilteredLazySum{E}) where {E}
     return FilteredSumGenerator{_sum_function_type(E)}(
         JuMP.moi_function(s.expr),
-        s.iterators,
+        _materialize!(s.iterators),
         s.filter,
     )
 end
@@ -715,21 +720,22 @@ function lazy_sum(gen::Base.Generator)
     end
 end
 
-function _new_values(f, iterators, index)
+function _append_column(iterators, index, columns, column)
     iterator = iterators[index.value]
-    values = map(iterator.values) do val
-        return (val..., f(val))
-    end
+    values = _IteratorRows((columns..., column))
     iterators[index.value] = Iterator(values, iterator.identity)
-    return IteratorValues(
-        iterators,
-        index,
-        length(first(iterators[index.value].values)),
-    )
+    return IteratorValues(iterators, index, length(values.columns))
+end
+
+function _new_values(f, iterators, index)
+    values = iterators[index.value].values
+    return _append_column(iterators, index, _columns(values), map(f, values))
 end
 
 function _getindex(d, it::IteratorValues)
-    return _new_values(val -> d[val[it.value_index]], it.iterators, it.index)
+    columns = _columns(it.iterators[it.index.value].values)
+    column = map(Base.Fix1(getindex, d), columns[it.value_index])
+    return _append_column(it.iterators, it.index, columns, column)
 end
 
 Base.getindex(d::Dict, i::_ScalarWithIterator) = _getindex(d, i)
