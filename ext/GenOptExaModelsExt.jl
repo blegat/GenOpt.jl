@@ -134,7 +134,7 @@ function MOI.add_constraint(
         offsets = _offsets(lengths)
         outer_data = _data(f.iterators)
         add_sum =
-            (sum, coefficient) -> _add_filtered_sum!(
+            (sum, coefficient) -> _add_sum!(
                 bins,
                 sum,
                 coefficient,
@@ -159,7 +159,7 @@ function MOI.add_constraint(
     return MOI.ConstraintIndex{typeof(f),typeof(s)}(row)
 end
 
-# Each filtered sum that is a linear term of the constraint becomes its own
+# Each sum that is a linear term of the constraint becomes its own
 # indexed augmentation, scaled by the product of the constant factors and
 # signs on its path.
 function _constraint_expression(
@@ -196,7 +196,7 @@ function _constraint_expression(
 end
 
 function _constraint_expression(
-    f::GenOpt.FilteredSumGenerator,
+    f::Union{GenOpt.SumGenerator,GenOpt.FilteredSumGenerator},
     _,
     add_sum,
     coefficient,
@@ -225,9 +225,7 @@ function _filter_column(value::GenOpt.IteratorValues, iterators, offsets)
     return nothing
 end
 
-# The equality selects inner terms by key. Build a lookup once so this is a
-# join of the iterator data instead of a scan of all terms for every row.
-function _add_filtered_sum!(
+function _add_sum!(
     bins,
     f,
     coefficient,
@@ -241,6 +239,35 @@ function _add_filtered_sum!(
     end
     lengths = map(GenOpt._arity, f.iterators)
     offsets = _offsets(lengths)
+    data = _data(f.iterators)
+    rows =
+        _sum_rows(f, data, offsets, outer_iters, outer_data, outer_offsets, row)
+    expr = exagen(f.func, offsets)
+    _push_rows!(
+        bins,
+        isone(coefficient) ? expr : coefficient * expr,
+        rows,
+        sum(lengths),
+    )
+    return
+end
+
+# Without a filter, every row gets every term of the sum.
+function _sum_rows(::GenOpt.SumGenerator, data, _, _, outer_data, _, row)
+    return ((d..., row + i - 1) for i in eachindex(outer_data) for d in data)
+end
+
+# The equality selects inner terms by key. Build a lookup once so this is a
+# join of the iterator data instead of a scan of all terms for every row.
+function _sum_rows(
+    f::GenOpt.FilteredSumGenerator,
+    data,
+    offsets,
+    outer_iters,
+    outer_data,
+    outer_offsets,
+    row,
+)
     filter = f.filter
     if filter.head != :(==) ||
        length(filter.args) != 2 ||
@@ -265,36 +292,26 @@ function _add_filtered_sum!(
             ),
         )
     end
-    data = _data(f.iterators)
     by_key = Dict{Any,Vector{eltype(data)}}()
     for d in data
         key = _filter_key(d[inner])
         push!(get!(Vector{eltype(data)}, by_key, key), d)
     end
     empty_terms = eltype(data)[]
-    rows = (
-        (d..., row + i - 1) for
-        (i, outer_values) in enumerate(outer_data) for
+    return (
+        (d..., row + i - 1) for (i, outer_values) in enumerate(outer_data) for
         d in get(by_key, _filter_key(outer_values[outer]), empty_terms) if
         (d[inner] == outer_values[outer]) === true
     )
-    expr = exagen(f.func, offsets)
-    _push_rows!(
-        bins,
-        isone(coefficient) ? expr : coefficient * expr,
-        rows,
-        sum(lengths),
-    )
-    return
 end
 
 _filter_key(x) = x
 _filter_key(x::Number) = iszero(x) ? 0 : x
 
-function exagen(::GenOpt.FilteredSumGenerator, _)
+function exagen(::Union{GenOpt.SumGenerator,GenOpt.FilteredSumGenerator}, _)
     return throw(
         ArgumentError(
-            "ExaModels supports filtered sums only as additive constraint terms",
+            "ExaModels supports sums in constraints only as additive terms",
         ),
     )
 end
