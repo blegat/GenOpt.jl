@@ -142,6 +142,20 @@ function test_filtered_array()
     return
 end
 
+function test_filtered_empty_domain()
+    model = JuMP.Model()
+    JuMP.@variable(model, x[1:3])
+    group = [1, 1, 2]
+    # Mapping an empty domain through data still appends a column.
+    s = GenOpt.lazy_sum(x[j] for j in Int[] if group[j] == 1)
+    @test s isa GenOpt.FilteredLazySum
+    value = s.filter.args[1]
+    @test value isa GenOpt.IteratorValues{Int}
+    @test value.value_index == 2
+    @test GenOpt._arity(only(s.iterators)) == 2
+    return
+end
+
 function test_filtered_sum_moi_utilities()
     model = JuMP.Model()
     JuMP.@variable(model, x[1:3])
