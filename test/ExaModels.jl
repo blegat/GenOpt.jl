@@ -372,6 +372,24 @@ function test_scaled_filtered_constraint_sum()
     return
 end
 
+function test_filtered_constraint_sum_swapped()
+    model = Model()
+    @variable(model, x[1:4])
+    @variable(model, y[1:3])
+    group = [2, 1, 2, 2]
+    @constraint(
+        model,
+        [i in 1:3],
+        y[i] - GenOpt.lazy_sum(2x[j] for j in 1:4 if i == group[j]) == i,
+        container = GenOpt.ParametrizedArray,
+    )
+    m = ExaModels.ExaModel(model)
+    g = zeros(3)
+    ExaModels.cons!(m, [1.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0], g)
+    @test g == [3.0, -8.0, 27.0]
+    return
+end
+
 function test_deferred_getindex()
     # `d[i + j]` involves two iterators so it is kept as a `getindex` of the
     # data which is not supported by the extension

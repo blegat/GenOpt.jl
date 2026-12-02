@@ -156,6 +156,21 @@ function test_filtered_empty_domain()
     return
 end
 
+function test_filtered_swapped_equality()
+    model = JuMP.Model()
+    JuMP.@variable(model, x[1:3, 1:3])
+    group = [1, 1, 2]
+    s = GenOpt.lazy_sum(x[j, 1] for j in 1:3 if 1 == group[j])
+    @test s isa GenOpt.FilteredLazySum
+    @test s.filter.head == :(==)
+    @test s.filter.args[1] == 1
+    @test s.filter.args[2] isa GenOpt.IteratorValues
+    # Both sides are unwrapped when they are both iterators of the sum.
+    diagonal = GenOpt.lazy_sum(x[j, k] for j in 1:3, k in 1:3 if j == k)
+    @test all(arg -> arg isa GenOpt.IteratorValues, diagonal.filter.args)
+    return
+end
+
 function test_filtered_sum_moi_utilities()
     model = JuMP.Model()
     JuMP.@variable(model, x[1:3])
