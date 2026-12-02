@@ -6,12 +6,7 @@
 module GenOptExaModelsExt
 
 import ExaModels
-import GenOpt:
-    FunctionGenerator,
-    SumGenerator,
-    PolynomialFunction,
-    ContiguousArrayOfVariables,
-    IteratorIndex
+import GenOpt
 import MathOptInterface as MOI
 
 # The triggers of this extension are a strict superset of the ones of
@@ -24,7 +19,7 @@ const ExaModelsMOI = Base.get_extension(ExaModels, :ExaModelsMOI)
 
 function MOI.supports(
     ::ExaModelsMOI.Optimizer,
-    ::MOI.ObjectiveFunction{<:PolynomialFunction},
+    ::MOI.ObjectiveFunction{<:GenOpt.PolynomialFunction},
 )
     return true
 end
@@ -33,7 +28,7 @@ function MOI.set(
     model::ExaModelsMOI.Optimizer,
     ::MOI.ObjectiveFunction{F},
     f::F,
-) where {F<:PolynomialFunction}
+) where {F<:GenOpt.PolynomialFunction}
     # Unwrap the degree tag, keeping generator templates and iterator data.
     return MOI.set(
         model,
@@ -45,14 +40,14 @@ end
 function ExaModelsMOI.update_bin!(
     bins::Vector{ExaModelsMOI.Bin},
     fn::ExaModelsMOI.AbstractBin,
-    f::PolynomialFunction,
+    f::GenOpt.PolynomialFunction,
 )
     return ExaModelsMOI.update_bin!(bins, fn, f.func)
 end
 
 function MOI.supports(
     ::ExaModelsMOI.Optimizer,
-    ::MOI.ObjectiveFunction{<:SumGenerator},
+    ::MOI.ObjectiveFunction{<:GenOpt.SumGenerator},
 )
     return true
 end
@@ -61,19 +56,19 @@ function MOI.set(
     model::ExaModelsMOI.Optimizer,
     ::MOI.ObjectiveFunction{F},
     f::F,
-) where {F<:SumGenerator}
+) where {F<:GenOpt.SumGenerator}
     empty!(model.objs)
     ExaModelsMOI.update_bin!(model.objs, ExaModelsMOI.ObjectiveBin(), f)
     return
 end
 
-# This is also called for each `SumGenerator` of a `+` in the objective
+# This is also called for each `GenOpt.SumGenerator` of a `+` in the objective
 function ExaModelsMOI.update_bin!(
     bins::Vector{ExaModelsMOI.Bin},
     ::ExaModelsMOI.ObjectiveBin,
-    f::SumGenerator,
+    f::GenOpt.SumGenerator,
 )
-    lengths = map(it -> length(first(it.values)), f.iterators)
+    lengths = map(GenOpt._arity, f.iterators)
     if length(lengths) == 1 && lengths[] == 1
         bin = ExaModelsMOI.Bin(
             exagen(f.func, nothing),
@@ -94,33 +89,203 @@ end
 const _Sets = Union{MOI.Zeros,MOI.Nonnegatives,MOI.Nonpositives}
 
 function MOI.supports_constraint(
+    ::ExaModelsMOI.Optimizer{T},
+    ::Type{<:GenOpt.FunctionGenerator},
+    ::Type{MOI.HyperRectangle{T}},
+) where {T}
+    return true
+end
+
+function MOI.supports_constraint(
     ::ExaModelsMOI.Optimizer,
-    ::Type{<:FunctionGenerator},
+    ::Type{<:GenOpt.FunctionGenerator},
     ::Type{<:_Sets},
 )
     return true
 end
 
-_bounds(::MOI.Zeros, ::Type{T}) where {T} = (zero(T), zero(T))
-_bounds(::MOI.Nonnegatives, ::Type{T}) where {T} = (zero(T), typemax(T))
-_bounds(::MOI.Nonpositives, ::Type{T}) where {T} = (typemin(T), zero(T))
+_scalar_bounds(::MOI.Zeros, ::Type{T}) where {T} = (zero(T), zero(T))
+_scalar_bounds(::MOI.Nonnegatives, ::Type{T}) where {T} = (zero(T), typemax(T))
+_scalar_bounds(::MOI.Nonpositives, ::Type{T}) where {T} = (typemin(T), zero(T))
+
+# MOI vector sets provide one lower and upper bound per generated row.
+function _bounds(s::_Sets, ::Type{T}) where {T}
+    l, u = _scalar_bounds(s, T)
+    return fill(l, MOI.dimension(s)), fill(u, MOI.dimension(s))
+end
+
+_bounds(s::MOI.HyperRectangle, _) = s.lower, s.upper
 
 function MOI.add_constraint(
     model::ExaModelsMOI.Optimizer{T},
-    f::FunctionGenerator,
-    s::_Sets,
+    f::GenOpt.FunctionGenerator,
+    s::Union{_Sets,MOI.HyperRectangle{T}},
 ) where {T}
     row = length(model.lcon) + 1
-    lengths = map(it -> length(first(it.values)), f.iterators)
-    # The row index is appended to each element of the data
-    row_expr = ExaModels.DataIndexed(ExaModels.DataSource(), sum(lengths) + 1)
-    data = [(d..., row + i - 1) for (i, d) in enumerate(_data(f.iterators))]
-    head = row_expr => exagen(f.func, _offsets(lengths))
-    push!(model.cons, ExaModelsMOI.Bin(head, data))
     l, u = _bounds(s, T)
-    append!(model.lcon, fill(l, MOI.dimension(s)))
-    append!(model.ucon, fill(u, MOI.dimension(s)))
+    if MOI.output_dimension(f) != length(l)
+        throw(
+            DimensionMismatch("generator and constraint set dimensions differ"),
+        )
+    end
+    bins = ExaModelsMOI.Bin[]
+    if !isempty(l)
+        lengths = map(GenOpt._arity, f.iterators)
+        offsets = _offsets(lengths)
+        outer_data = _data(f.iterators)
+        add_sum =
+            (sum, sign) -> _add_filtered_sum!(
+                bins,
+                sum,
+                sign,
+                f.iterators,
+                outer_data,
+                offsets,
+                row,
+            )
+        expr = _constraint_expression(f.func, offsets, add_sum, 1)
+        if !(expr isa Number && iszero(expr))
+            _push_rows!(
+                bins,
+                expr,
+                ((d..., row + i - 1) for (i, d) in enumerate(outer_data)),
+                sum(lengths),
+            )
+        end
+    end
+    append!(model.cons, bins)
+    append!(model.lcon, l)
+    append!(model.ucon, u)
     return MOI.ConstraintIndex{typeof(f),typeof(s)}(row)
+end
+
+# Each additive filtered sum becomes its own indexed augmentation.
+function _constraint_expression(
+    f::MOI.ScalarNonlinearFunction,
+    offsets,
+    add_sum,
+    sign,
+)
+    if f.head == :+ || f.head == :-
+        args = (
+            _constraint_expression(
+                arg,
+                offsets,
+                add_sum,
+                f.head == :- && (i > 1 || length(f.args) == 1) ? -sign : sign,
+            ) for (i, arg) in enumerate(f.args)
+        )
+        return getfield(MOI.Nonlinear, f.head)(args...)
+    end
+    return exagen(f, offsets)
+end
+
+function _constraint_expression(
+    f::GenOpt.PolynomialFunction,
+    offsets,
+    add_sum,
+    sign,
+)
+    return _constraint_expression(f.func, offsets, add_sum, sign)
+end
+
+function _constraint_expression(
+    f::GenOpt.FilteredSumGenerator,
+    _,
+    add_sum,
+    sign,
+)
+    add_sum(f, sign)
+    return 0
+end
+
+_constraint_expression(f, offsets, _, _) = exagen(f, offsets)
+
+function _push_rows!(bins, expr, rows, width)
+    data = collect(rows)
+    if !isempty(data)
+        index = ExaModels.DataIndexed(ExaModels.DataSource(), width + 1)
+        push!(bins, ExaModelsMOI.Bin(index => expr, data))
+    end
+    return
+end
+
+function _filter_column(value::GenOpt.IteratorValues, iterators, offsets)
+    source = value.iterators[value.index.value]
+    position = findfirst(it -> it.identity === source.identity, iterators)
+    if position !== nothing
+        return offsets[position] + value.value_index
+    end
+    return nothing
+end
+
+# The equality selects inner terms by key. Build a lookup once so this is a
+# join of the iterator data instead of a scan of all terms for every row.
+function _add_filtered_sum!(
+    bins,
+    f,
+    sign,
+    outer_iters,
+    outer_data,
+    outer_offsets,
+    row,
+)
+    if any(it -> isempty(it.values), f.iterators)
+        return
+    end
+    lengths = map(GenOpt._arity, f.iterators)
+    offsets = _offsets(lengths)
+    filter = f.filter
+    if filter.head != :(==) ||
+       length(filter.args) != 2 ||
+       !all(arg -> arg isa GenOpt.IteratorValues, filter.args)
+        throw(
+            ArgumentError(
+                "ExaModels requires an equality between inner and outer iterator values in an additive filtered sum",
+            ),
+        )
+    end
+    lhs, rhs = filter.args
+    inner = _filter_column(lhs, f.iterators, offsets)
+    outer = _filter_column(rhs, outer_iters, outer_offsets)
+    if inner === nothing || outer === nothing
+        inner = _filter_column(rhs, f.iterators, offsets)
+        outer = _filter_column(lhs, outer_iters, outer_offsets)
+    end
+    if inner === nothing || outer === nothing
+        throw(
+            ArgumentError(
+                "ExaModels requires an equality between inner and outer iterator values in an additive filtered sum",
+            ),
+        )
+    end
+    data = _data(f.iterators)
+    by_key = Dict{Any,Vector{eltype(data)}}()
+    for d in data
+        key = _filter_key(d[inner])
+        push!(get!(Vector{eltype(data)}, by_key, key), d)
+    end
+    empty_terms = eltype(data)[]
+    rows = (
+        (d..., row + i - 1) for
+        (i, outer_values) in enumerate(outer_data) for
+        d in get(by_key, _filter_key(outer_values[outer]), empty_terms) if
+        (d[inner] == outer_values[outer]) === true
+    )
+    expr = exagen(f.func, offsets)
+    _push_rows!(bins, sign == 1 ? expr : -expr, rows, sum(lengths))
+    return
+end
+
+_filter_key(x) = x
+_filter_key(x::Number) = iszero(x) ? 0 : x
+
+function exagen(::GenOpt.FilteredSumGenerator, _)
+    return throw(
+        ArgumentError(
+            "ExaModels supports filtered sums only as additive constraint terms",
+        ),
+    )
 end
 
 # Convert GenOpt expression trees to ExaModels format
@@ -135,9 +300,13 @@ function _data(iterators)
 end
 
 exagen(α::Number, _) = α
-exagen(f::PolynomialFunction, offsets) = exagen(f.func, offsets)
+exagen(f::GenOpt.PolynomialFunction, offsets) = exagen(f.func, offsets)
 
-function ExaModelsMOI._exafy(f::PolynomialFunction, data::Tuple, var_to_data)
+function ExaModelsMOI._exafy(
+    f::GenOpt.PolynomialFunction,
+    data::Tuple,
+    var_to_data,
+)
     return ExaModelsMOI._exafy(f.func, data, var_to_data)
 end
 
@@ -149,7 +318,7 @@ function exagen(f::MOI.ScalarNonlinearFunction, offsets)
         return op((exagen(e, offsets) for e in f.args)...)
     end
     v = f.args[1]
-    if v isa ContiguousArrayOfVariables
+    if v isa GenOpt.ContiguousArrayOfVariables
         # `ExaModelsMOI` uses the MOI variable index as ExaModels index
         idx = exagen(f.args[2], offsets)
         if !iszero(v.offset)
@@ -160,7 +329,7 @@ function exagen(f::MOI.ScalarNonlinearFunction, offsets)
             idx += cp[i-2] * (exagen(f.args[i], offsets) - 1)
         end
         return ExaModels.Var(idx)
-    elseif v isa IteratorIndex
+    elseif v isa GenOpt.IteratorIndex
         @assert length(f.args) == 2
         @assert f.args[2] isa Integer
         if isnothing(offsets)
