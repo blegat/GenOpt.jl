@@ -992,6 +992,56 @@ function test_simple_constraint_group()
     end
 end
 
+# The filter of the sum compares its values with the row of the constraint,
+# as in the bus balances of an optimal power flow.
+function test_correlated_filter_constraint_group()
+    group = [2, 1, 2, 2]
+    model = JuMP.Model(_create_optimizer)
+    JuMP.@variable(model, x[1:4])
+    JuMP.@variable(model, y[1:3])
+    JuMP.fix.(x, [1.0, 3.0, 5.0, 7.0])
+    JuMP.@objective(model, Min, sum(y))
+    JuMP.@constraint(
+        model,
+        [i in 1:3],
+        y[i] - GenOpt.lazy_sum(2x[j] for j in 1:4 if group[j] == i) == i,
+        container = GenOpt.ParametrizedArray,
+    )
+    JuMP.optimize!(model)
+    @test JuMP.termination_status(model) == MOI.OPTIMAL
+    @test JuMP.value.(y) ≈ [7, 28, 3]
+    return
+end
+
+# The nonlinear expansion selects the same terms in each row.
+function test_correlated_filter_nonlinear_expansion()
+    group = [2, 1, 2, 2]
+    model = JuMP.Model()
+    JuMP.@variable(model, x[1:4])
+    JuMP.@variable(model, y[1:3])
+    JuMP.@constraint(
+        model,
+        [i in 1:3],
+        sin(y[i]) - GenOpt.lazy_sum(x[j] for j in 1:4 if group[j] == i) == 0,
+        container = GenOpt.ParametrizedArray,
+    )
+    F = GenOpt.FunctionGenerator{MOI.ScalarNonlinearFunction}
+    backend = JuMP.backend(model)
+    ci = only(MOI.get(backend, MOI.ListOfConstraintIndices{F,MOI.Zeros}()))
+    generator = MOI.get(backend, MOI.ConstraintFunction(), ci)
+    dest = MOI.Utilities.Model{Float64}()
+    MOI.add_variables(dest, 7)
+    cis = GenOpt.add_constraints(dest, generator, MOI.EqualTo(0.0))
+    # Variable `k` takes value `k`, so `y[i]` takes value `4 + i`.
+    for (i, ci) in enumerate(cis)
+        f = MOI.get(dest, MOI.ConstraintFunction(), ci)
+        value = MOI.Utilities.eval_variables(vi -> Float64(vi.value), dest, f)
+        expected = sin(4 + i) - sum(j for j in 1:4 if group[j] == i; init = 0)
+        @test value ≈ expected
+    end
+    return
+end
+
 function test_consecutive_constraint_group()
     # min sum(x)  s.t.  x[i] + x[i+1] >= 2 for i in 1..4, x[i] >= 0
     optimizer = _create_optimizer()

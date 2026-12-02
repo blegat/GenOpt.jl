@@ -232,12 +232,23 @@ function test_filter_scope_validation()
         # Both iterators use ordinal 1, but have distinct binding identities.
         # Treating the outer iterator as local would silently select all terms.
         @test_throws r"Correlated lazy-sum filters" _build(F, sum)
+        # In a generated constraint over `outer`, each row selects its terms.
         generator = GenOpt.FunctionGenerator{F}(_snf(:+, sum), outer.iterators)
         model = MOI.Utilities.Model{T}()
-        MOI.add_variables(model, 3)
+        x = MOI.add_variables(model, 3)
+        cis = GenOpt.add_constraints(model, generator, MOI.LessThan(zero(T)))
+        for (ci, xi) in zip(cis, x)
+            expected = isempty(axis) ? zero(F) : convert(F, xi)
+            @test MOI.get(model, MOI.ConstraintFunction(), ci) ≈ expected
+        end
+        # A filter iterator outside both scopes is still rejected.
+        other = GenOpt.FunctionGenerator{F}(
+            _snf(:+, sum),
+            GenOpt.iterator([1, 2]).iterators,
+        )
         @test_throws r"Correlated lazy-sum filters" GenOpt.add_constraints(
             model,
-            generator,
+            other,
             MOI.LessThan(zero(T)),
         )
     end
