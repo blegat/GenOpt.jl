@@ -4,10 +4,11 @@
 # in the LICENSE.md file or at https://opensource.org/licenses/MIT.
 
 """
-    FunctionGeneratorBridge{T,F,S}
+    FunctionGeneratorBridge{T,F,S,V}
 
-Bridge that expands a `FunctionGenerator{F}` constraint into individual
-scalar `F`-in-`S` constraints.
+Bridge that expands a `FunctionGenerator{F}`-in-`V` constraint into individual
+scalar `F`-in-`S` constraints. A `MOI.HyperRectangle` is expanded into one
+`MOI.Interval` per row.
 
 The `FunctionGenerator` contains a template `MOI.ScalarNonlinearFunction`
 with `IteratorIndex` placeholders. This bridge substitutes concrete values
@@ -15,49 +16,76 @@ from the iterators for each combination and converts each expanded expression
 to the type `F` declared by the `FunctionGenerator{F}` type parameter.
 If the expanded expression cannot be converted to `F`, an error is thrown.
 """
-struct FunctionGeneratorBridge{T,F,S} <: MOI.Bridges.Constraint.AbstractBridge
+struct FunctionGeneratorBridge{T,F,S,V<:MOI.AbstractVectorSet} <:
+       MOI.Bridges.Constraint.AbstractBridge
     constraints::Vector{MOI.ConstraintIndex{F,S}}
+    # The scalar sets absorb the constants of the expanded functions so the
+    # vector set cannot be recovered from them.
+    set::V
 end
 
+const _VectorSets{T} =
+    Union{MOI.Utilities.VectorLinearSet,MOI.HyperRectangle{T}}
+
 function MOI.Bridges.Constraint.bridge_constraint(
-    ::Type{FunctionGeneratorBridge{T,F,S}},
+    ::Type{<:FunctionGeneratorBridge{T,F,S}},
     model::MOI.ModelLike,
     func::FunctionGenerator{F},
-    set::MOI.Utilities.VectorLinearSet,
+    set::_VectorSets{T},
 ) where {T,F,S}
-    return FunctionGeneratorBridge{T,F,S}(
-        add_constraints(model, func, S(zero(T))),
-    )
+    constraints = add_constraints(model, func, _scalar_sets(S, T, set))
+    return FunctionGeneratorBridge{T,F,S,typeof(set)}(constraints, set)
+end
+
+function _scalar_sets(::Type{S}, ::Type{T}, ::MOI.AbstractVectorSet) where {S,T}
+    return S(zero(T))
+end
+
+function _scalar_sets(::Type{S}, ::Type, set::MOI.HyperRectangle) where {S}
+    return S.(set.lower, set.upper)
 end
 
 """
     add_constraints(model, func::FunctionGenerator{F}, scalar_set)
+    add_constraints(model, func::FunctionGenerator{F}, scalar_sets::AbstractVector)
 
 Expand `func` into scalar constraints of its declared function type `F`, and
-add them directly to `model` in Cartesian-product order. This is also the
+add them directly to `model` in Cartesian-product order. Each row is in
+`scalar_set`, or in the corresponding entry of `scalar_sets`. This is also the
 expansion used by [`FunctionGeneratorBridge`](@ref), without requiring a
 bridge optimizer. Return the vector of added constraint indices.
 """
 function add_constraints(
     model::MOI.ModelLike,
     func::FunctionGenerator{F},
-    scalar_set::S,
+    sets::Union{S,AbstractVector{S}},
 ) where {F,S<:MOI.AbstractScalarSet}
+    if sets isa AbstractVector && length(sets) != MOI.output_dimension(func)
+        throw(
+            DimensionMismatch(
+                "the number of sets does not match the generator dimension",
+            ),
+        )
+    end
     func = FunctionGenerator{F}(
         _bind_outer_filters(func.func, func.iterators),
         func.iterators,
     )
-    constraints = _try_batch_constraints(model, func, scalar_set)
+    constraints = _try_batch_constraints(model, func, sets)
     if constraints !== nothing
         return constraints
     end
-    return _add_constraints_scalar(model, func, scalar_set)
+    return _add_constraints_scalar(model, func, sets)
 end
+
+# The set of `row`, shared by all rows or given for each one.
+_row_set(set::MOI.AbstractScalarSet, _) = set
+_row_set(sets::AbstractVector, row) = sets[row]
 
 function _add_constraints_scalar(
     model::MOI.ModelLike,
     func::FunctionGenerator{F},
-    scalar_set::S,
+    sets::Union{S,AbstractVector{S}},
 ) where {F,S<:MOI.AbstractScalarSet}
     sizes = length.(func.iterators)
     constraints = Vector{MOI.ConstraintIndex{F,S}}(undef, prod(sizes))
@@ -74,7 +102,7 @@ function _add_constraints_scalar(
         ci = MOI.Utilities.normalize_and_add_constraint(
             model,
             scalar_func,
-            scalar_set,
+            _row_set(sets, row),
         )
         constraints[row] = ci
         # Match CartesianIndices: the first iterator changes fastest, without
@@ -128,18 +156,22 @@ end
 function MOI.supports_constraint(
     ::Type{FunctionGeneratorBridge{T}},
     ::Type{<:FunctionGenerator},
-    ::Type{<:MOI.Utilities.VectorLinearSet},
+    ::Type{<:_VectorSets{T}},
 ) where {T}
     return true
 end
 
+function _scalar_set_type(VS::Type{<:MOI.AbstractVectorSet}, T)
+    return MOI.Utilities.scalar_set_type(VS, T)
+end
+_scalar_set_type(::Type{<:MOI.HyperRectangle}, T) = MOI.Interval{T}
+
 function MOI.Bridges.Constraint.concrete_bridge_type(
     ::Type{FunctionGeneratorBridge{T}},
     ::Type{FunctionGenerator{F}},
-    VS::Type{<:MOI.Utilities.VectorLinearSet},
+    VS::Type{<:_VectorSets{T}},
 ) where {T,F}
-    S = MOI.Utilities.scalar_set_type(VS, T)
-    return FunctionGeneratorBridge{T,F,S}
+    return FunctionGeneratorBridge{T,F,_scalar_set_type(VS, T),VS}
 end
 
 function MOI.Bridges.added_constraint_types(
@@ -171,12 +203,9 @@ end
 function MOI.get(
     ::MOI.ModelLike,
     ::MOI.ConstraintSet,
-    bridge::FunctionGeneratorBridge{T,F,S},
-) where {T,F,S}
-    return MOI.Utilities.set_with_dimension(
-        MOI.Utilities.vector_set_type(S),
-        length(bridge.constraints),
-    )
+    bridge::FunctionGeneratorBridge,
+)
+    return bridge.set
 end
 
 function MOI.delete(model::MOI.ModelLike, bridge::FunctionGeneratorBridge)

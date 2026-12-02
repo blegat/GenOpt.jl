@@ -1432,6 +1432,108 @@ function test_expand_quadratic_affine_recursion_allocation_free()
     return
 end
 
+# `x[a[i]] - x[b[i]] + c` with `(a[i], b[i])` the values of the iterator.
+function _difference_template(c)
+    x = GenOpt.ContiguousArrayOfVariables(0, (3,))
+    i = GenOpt.IteratorIndex(1)
+    xi(k) = MOI.ScalarNonlinearFunction(
+        :getindex,
+        Any[x, MOI.ScalarNonlinearFunction(:getindex, Any[i, k])],
+    )
+    difference = MOI.ScalarNonlinearFunction(:-, Any[xi(1), xi(2)])
+    return MOI.ScalarNonlinearFunction(:+, Any[difference, c])
+end
+
+const _DIFFERENCES = GenOpt.Iterator([(1, 2), (2, 3), (3, 1)])
+
+function test_runtests_hyperrectangle()
+    # The constant is moved to the interval of each row but the set of the
+    # generator keeps the bounds it was given.
+    return MOI.Bridges.runtests(
+        GenOpt.FunctionGeneratorBridge,
+        model -> begin
+            MOI.add_variables(model, 3)
+            func =
+                GenOpt.FunctionGenerator{MOI.ScalarAffineFunction{Float64}}(
+                    _difference_template(1.0),
+                    GenOpt.Iterator[_DIFFERENCES],
+                )
+            set = MOI.HyperRectangle([-1.0, -2.0, -3.0], [1.0, 2.0, 3.0])
+            MOI.add_constraint(model, func, set)
+        end,
+        model -> begin
+            x = MOI.add_variables(model, 3)
+            for (a, b, l, u) in
+                ((1, 2, -2.0, 0.0), (2, 3, -3.0, 1.0), (3, 1, -4.0, 2.0))
+                MOI.add_constraint(
+                    model,
+                    1.0 * x[a] - 1.0 * x[b],
+                    MOI.Interval(l, u),
+                )
+            end
+        end,
+        cannot_unbridge = true,
+    )
+end
+
+function test_solve_hyperrectangle()
+    inner = HiGHS.Optimizer()
+    MOI.set(inner, MOI.Silent(), true)
+    # Only the GenOpt bridge so that the solver gets the `MOI.Interval` rows.
+    optimizer = MOI.Bridges.LazyBridgeOptimizer(inner)
+    MOI.Bridges.add_bridge(optimizer, GenOpt.FunctionGeneratorBridge{Float64})
+    x = MOI.add_variables(optimizer, 3)
+    func = GenOpt.FunctionGenerator{MOI.ScalarAffineFunction{Float64}}(
+        _difference_template(0.0),
+        GenOpt.Iterator[_DIFFERENCES],
+    )
+    set = MOI.HyperRectangle([-1.0, -2.0, -3.0], [1.0, 2.0, 3.0])
+    ci = MOI.add_constraint(optimizer, func, set)
+    @test MOI.get(optimizer, MOI.ConstraintSet(), ci) == set
+    MOI.set(optimizer, MOI.ObjectiveSense(), MOI.MAX_SENSE)
+    obj = 1.0 * x[1] - 1.0 * x[3]
+    MOI.set(optimizer, MOI.ObjectiveFunction{typeof(obj)}(), obj)
+    MOI.optimize!(optimizer)
+    @test MOI.get(optimizer, MOI.TerminationStatus()) == MOI.OPTIMAL
+    # The first two intervals limit `x[1] - x[3]` to `1 + 2`.
+    @test MOI.get(optimizer, MOI.ObjectiveValue()) ≈ 3.0
+    return
+end
+
+function test_add_constraints_per_row_sets()
+    # A nonlinear function goes through the row-by-row expansion while an
+    # affine function goes through the batched expansion.
+    for F in (MOI.ScalarNonlinearFunction, MOI.ScalarAffineFunction{Float64})
+        model = MOI.Utilities.Model{Float64}()
+        reference = MOI.Utilities.Model{Float64}()
+        MOI.add_variables(model, 3)
+        MOI.add_variables(reference, 3)
+        template = _difference_template(1.0)
+        func =
+            GenOpt.FunctionGenerator{F}(template, GenOpt.Iterator[_DIFFERENCES])
+        sets = MOI.Interval.([-1.0, -2.0, -3.0], [1.0, 2.0, 3.0])
+        indices = GenOpt.add_constraints(model, func, sets)
+        @test indices isa Vector{MOI.ConstraintIndex{F,MOI.Interval{Float64}}}
+        for (index, value, set) in zip(indices, _DIFFERENCES.values, sets)
+            expected = MOI.Utilities.normalize_and_add_constraint(
+                reference,
+                GenOpt._build_function(F, template, Any[value]),
+                set,
+            )
+            @test MOI.get(model, MOI.ConstraintFunction(), index) ≈
+                  MOI.get(reference, MOI.ConstraintFunction(), expected)
+            @test MOI.get(model, MOI.ConstraintSet(), index) ==
+                  MOI.get(reference, MOI.ConstraintSet(), expected)
+        end
+        @test_throws DimensionMismatch GenOpt.add_constraints(
+            model,
+            func,
+            sets[1:2],
+        )
+    end
+    return
+end
+
 function test_expand_affine_allocation_free()
     # Template: 2 * x[1] + price[i] * x[i] - 1 for i in 1..3
     # Exercises all the relevant branches: `+`, `-`, `*` (literal-on-left,
