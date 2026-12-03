@@ -326,6 +326,23 @@ function test_filtered_constraint_sum_rejected_inputs()
     return
 end
 
+function test_hyperrectangle_bridge_selection()
+    F = GenOpt.FunctionGenerator{MOI.ScalarAffineFunction{Float64}}
+    S = MOI.HyperRectangle{Float64}
+    inner = ExaModels.Optimizer(nothing)
+    optimizer = MOI.Bridges.full_bridge_optimizer(inner, Float64)
+    MOI.Bridges.add_bridge(optimizer, GenOpt.FunctionGeneratorBridge{Float64})
+    if MOI.supports_constraint(inner, F, S)
+        @test MOI.Bridges.bridging_cost(optimizer, F, S) == 0.0
+    else
+        # The split path can end at a native generator-in-Nonnegatives, so
+        # the GenOpt bridge must have priority even on this backend.
+        @test MOI.Bridges.bridge_type(optimizer, F, S) <:
+              GenOpt.FunctionGeneratorBridge
+    end
+    return
+end
+
 function test_deferred_getindex()
     # `d[i + j]` involves two iterators so it is kept as a `getindex` of the
     # data which is not supported by the extension

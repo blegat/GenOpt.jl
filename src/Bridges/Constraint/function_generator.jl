@@ -24,6 +24,11 @@ struct FunctionGeneratorBridge{T,F,S,V<:MOI.AbstractVectorSet} <:
     set::V
 end
 
+# Give direct generator lowering priority over a generic bridge.
+function MOI.Bridges.bridging_cost(::Type{<:FunctionGeneratorBridge})
+    return 0.5
+end
+
 const _VectorSets{T} =
     Union{MOI.Utilities.VectorLinearSet,MOI.HyperRectangle{T}}
 

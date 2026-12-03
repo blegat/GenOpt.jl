@@ -1501,18 +1501,6 @@ function test_solve_hyperrectangle()
 end
 
 function test_jump_hyperrectangle()
-    # MOI 1.56.0's split bridge claims generators it cannot lower. Run this
-    # integration test on patched builds and on subsequent releases.
-    F = GenOpt.FunctionGenerator{MOI.ScalarAffineFunction{Float64}}
-    split_supports_generator = MOI.supports_constraint(
-        MOI.Bridges.Constraint.SplitHyperRectangleBridge{Float64},
-        F,
-        MOI.HyperRectangle{Float64},
-    )
-    if Base.pkgversion(MOI) <= v"1.56.0" && split_supports_generator
-        @test_skip !split_supports_generator
-        return
-    end
     model = JuMP.Model(HiGHS.Optimizer)
     JuMP.set_silent(model)
     JuMP.add_bridge(model, GenOpt.FunctionGeneratorBridge)
