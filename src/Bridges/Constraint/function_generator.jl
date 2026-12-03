@@ -43,6 +43,10 @@ function add_constraints(
     func::FunctionGenerator{F},
     scalar_set::S,
 ) where {F,S<:MOI.AbstractScalarSet}
+    func = FunctionGenerator{F}(
+        _bind_outer_filters(func.func, func.iterators),
+        func.iterators,
+    )
     constraints = _try_batch_constraints(model, func, scalar_set)
     if constraints !== nothing
         return constraints
@@ -226,31 +230,42 @@ const _AnySumGenerator = Union{SumGenerator,FilteredSumGenerator}
 Base.@nospecializeinfer function _sum_filter(
     @nospecialize(func::SumGenerator),
     _,
+    _,
 )
     return true
 end
 Base.@nospecializeinfer function _sum_filter(
     @nospecialize(func::FilteredSumGenerator),
     values,
+    outer_values,
 )::Bool
-    return _expand_filter(func.filter, values, func.iterators)
+    return _expand_filter(func.filter, values, func.iterators, outer_values)
 end
 
 _expand_filter(value, values) = _expand(value, values)
 
-function _filter_iterator_position(value, iterators)::Int
+function _iterator_position(value, iterators)::Union{Int,Nothing}
     source = value.iterators[value.index.value]
     for k in eachindex(iterators)
         if iterators[k].identity === source.identity
             return k
         end
     end
-    return throw(
-        ArgumentError(
-            "Correlated lazy-sum filters are not supported: " *
-            "a filter iterator is outside the sum's domain",
-        ),
-    )
+    return nothing
+end
+
+function _filter_iterator_position(value, iterators)::Int
+    position = _iterator_position(value, iterators)
+    if position === nothing
+        throw(
+            ArgumentError(
+                "Correlated lazy-sum filters are supported only on the " *
+                "iterators of the enclosing generated constraint or sum: " *
+                "a filter iterator is outside the sum's domain",
+            ),
+        )
+    end
+    return position
 end
 
 function _check_filter_scope(value, iterators)
@@ -277,32 +292,141 @@ Base.@nospecializeinfer function _check_sum_filter(
     return _check_filter_scope(func.filter, func.iterators)
 end
 
-function _expand_filter(value, values, iterators)
-    iterators === nothing && return _expand_filter(value, values)
+# Column `value_index` of the value of the `position`th iterator of the scope
+# enclosing a sum, i.e., of the generated constraint or of an enclosing sum.
+struct _OuterFilterValue
+    position::Int
+    value_index::Int
+end
+
+# A filter may compare the values of a sum with those of its enclosing scope,
+# as in `lazy_sum(x[j] for j in J if group[j] == i)` in a constraint indexed
+# by `i`. Bind such references to the positions of the enclosing iterators, so
+# that each row reads them from the values of that row.
+Base.@nospecializeinfer function _bind_outer_filter_arg(
+    @nospecialize(expr),
+    iterators::Vector{Iterator},
+)
+    if expr isa MOI.ScalarNonlinearFunction
+        return _bind_outer_filters(expr, iterators)
+    elseif expr isa PolynomialFunction
+        return _bind_outer_filters(expr, iterators)
+    elseif expr isa SumGenerator
+        return _bind_outer_filters(expr, iterators)
+    elseif expr isa FilteredSumGenerator
+        return _bind_outer_filters(expr, iterators)
+    end
+    return expr
+end
+
+function _bind_outer_filters(
+    expr::MOI.ScalarNonlinearFunction,
+    iterators::Vector{Iterator},
+)::MOI.ScalarNonlinearFunction
+    args = Any[_bind_outer_filter_arg(arg, iterators) for arg in expr.args]
+    return MOI.ScalarNonlinearFunction(expr.head, args)
+end
+
+function _bind_outer_filters(
+    expr::PolynomialFunction{F},
+    iterators::Vector{Iterator},
+) where {F}
+    func = _bind_outer_filters(expr.func, iterators)
+    return PolynomialFunction{F}(func)
+end
+
+function _bind_outer_filters(
+    expr::SumGenerator{F},
+    ::Vector{Iterator},
+) where {F}
+    func = _bind_outer_filters(expr.func, expr.iterators)
+    return SumGenerator{F}(func, expr.iterators)
+end
+
+function _bind_outer_filters(
+    expr::FilteredSumGenerator{F},
+    iterators::Vector{Iterator},
+) where {F}
+    return FilteredSumGenerator{F}(
+        _bind_outer_filters(expr.func, expr.iterators),
+        expr.iterators,
+        _bind_filter(expr.filter, expr.iterators, iterators)::FilterExpression,
+    )
+end
+
+Base.@nospecializeinfer function _bind_filter(
+    @nospecialize(value),
+    inner::Vector{Iterator},
+    outer::Vector{Iterator},
+)
+    if value isa IteratorValues
+        if _iterator_position(value, inner) === nothing
+            position = _iterator_position(value, outer)
+            if position !== nothing
+                return _OuterFilterValue(position, value.value_index)
+            end
+        end
+    elseif value isa _Filtered
+        return _bind_filter(value.iterator, inner, outer)
+    elseif value isa FilterExpression
+        args = Any[_bind_filter(arg, inner, outer) for arg in value.args]
+        return FilterExpression(value.head, args)
+    end
+    return value
+end
+
+# Whether the terms selected by the sum depend on its enclosing scope.
+Base.@nospecializeinfer function _has_outer_filter(@nospecialize(value))::Bool
+    if value isa _OuterFilterValue
+        return true
+    elseif value isa FilteredSumGenerator
+        return _has_outer_filter(value.filter)
+    elseif value isa FilterExpression
+        for arg in value.args
+            if _has_outer_filter(arg)
+                return true
+            end
+        end
+    end
+    return false
+end
+
+function _expand_filter(value, values, iterators, outer_values)
+    if iterators === nothing
+        return _expand_filter(value, values)
+    end
     if value isa IteratorValues
         position = _filter_iterator_position(value, iterators)
         return values[position][value.value_index]
+    elseif value isa _OuterFilterValue
+        return outer_values[value.position][value.value_index]
     elseif value isa _Filtered
-        return _expand_filter(value.iterator, values, iterators)
+        return _expand_filter(value.iterator, values, iterators, outer_values)
     end
     return _expand_filter(value, values)
 end
 
-function _expand_filter(filter::FilterExpression, values, iterators = nothing)
+function _expand_filter(
+    filter::FilterExpression,
+    values,
+    iterators = nothing,
+    outer_values = nothing,
+)
+    expand = arg -> _expand_filter(arg, values, iterators, outer_values)
     if filter.head === :(==) && length(filter.args) == 2
-        return _expand_filter(filter.args[1], values, iterators) ==
-               _expand_filter(filter.args[2], values, iterators)
+        return expand(filter.args[1]) == expand(filter.args[2])
     end
-    args = map(arg -> _expand_filter(arg, values, iterators), filter.args)
-    return getfield(Base, filter.head)(args...)
+    return getfield(Base, filter.head)(map(expand, filter.args)...)
 end
 
 # Each sum owns its IteratorIndex scope. Allocate its scratch arrays once,
 # not once per term, and never overwrite values belonging to an outer sum.
-# A callback returning false stops the traversal early.
+# A callback returning false stops the traversal early. `outer_values` are the
+# values of the enclosing scope, read by filters bound by `_bind_outer_filters`.
 Base.@nospecializeinfer function _foreach_sum_term(
     f::F,
     @nospecialize(func::_AnySumGenerator),
+    outer_values,
 )::Bool where {F}
     _check_sum_filter(func)
     sizes = length.(func.iterators)
@@ -316,7 +440,7 @@ Base.@nospecializeinfer function _foreach_sum_term(
                 positions[k],
             )
         end
-        if _sum_filter(func, values) && !f(func.func, values)
+        if _sum_filter(func, values, outer_values) && !f(func.func, values)
             return false
         end
         for k in 1:nit
@@ -334,10 +458,10 @@ end
 # expansion remains for their uncommon conversion and constant-folding paths.
 Base.@nospecializeinfer function _expand(
     @nospecialize(func::_AnySumGenerator),
-    _,
+    outer_values,
 )
     args = Any[]
-    _foreach_sum_term(func) do term, values
+    _foreach_sum_term(func, outer_values) do term, values
         push!(args, _expand(term, values))
         return true
     end
@@ -460,9 +584,10 @@ end
 Base.@nospecializeinfer function _expand_affine_sum!(
     out::MOI.ScalarAffineFunction{T},
     @nospecialize(func::_AnySumGenerator),
+    outer_values,
     coef::T,
 ) where {T}
-    _foreach_sum_term(func) do term, values
+    _foreach_sum_term(func, outer_values) do term, values
         _expand_affine!(out, term, values, coef)
         return true
     end
@@ -472,9 +597,10 @@ end
 Base.@nospecializeinfer function _expand_quadratic_sum!(
     out::MOI.ScalarQuadraticFunction{T},
     @nospecialize(func::_AnySumGenerator),
+    outer_values,
     coef::T,
 ) where {T}
-    _foreach_sum_term(func) do term, values
+    _foreach_sum_term(func, outer_values) do term, values
         _expand_quadratic!(out, term, values, coef)
         return true
     end
@@ -577,7 +703,7 @@ Base.@nospecializeinfer function _expand_affine_fallback!(
         _expand_affine_snf!(out, expr.func, values, coef)
         return
     elseif expr isa _AnySumGenerator
-        _expand_affine_sum!(out, expr, coef)
+        _expand_affine_sum!(out, expr, values, coef)
         return
     end
     f = convert(MOI.ScalarAffineFunction{T}, _expand(expr, values))
@@ -942,7 +1068,7 @@ end
         # Fold numeric sums in the target coefficient type. `_eval_op`
         # would first float integer data, losing large-integer precision.
         out = MOI.ScalarAffineFunction(MOI.ScalarAffineTerm{T}[], zero(T))
-        _expand_affine_sum!(out, expr, one(T))
+        _expand_affine_sum!(out, expr, values, one(T))
         return isempty(out.terms) ? out.constant : nothing
     end
     value = _expand(expr, values)
@@ -962,7 +1088,7 @@ Base.@nospecializeinfer @inline function _contains_variable(
     elseif expr isa PolynomialFunction
         return _contains_variable(expr.func, values)
     elseif expr isa _AnySumGenerator
-        is_constant = _foreach_sum_term(expr) do term, sum_values
+        is_constant = _foreach_sum_term(expr, values) do term, sum_values
             return !_contains_variable(term, sum_values)
         end
         return !is_constant
@@ -1157,7 +1283,7 @@ Base.@nospecializeinfer function _expand_quadratic_fallback!(
         _expand_quadratic_snf!(out, expr.func, values, coef)
         return
     elseif expr isa _AnySumGenerator
-        _expand_quadratic_sum!(out, expr, coef)
+        _expand_quadratic_sum!(out, expr, values, coef)
         return
     end
     f = convert(MOI.ScalarQuadraticFunction{T}, _expand(expr, values))

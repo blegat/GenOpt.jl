@@ -718,6 +718,10 @@ Base.@nospecializeinfer function _batch_polynomial(
     if expr isa PolynomialFunction
         return _batch_polynomial(T, expr.func, context)
     elseif expr isa _AnySumGenerator
+        if _has_outer_filter(expr)
+            # The selected terms depend on the row.
+            return nothing
+        end
         return _batch_polynomial(
             T,
             _build_function(MOI.ScalarQuadraticFunction{T}, expr, Any[]),
