@@ -303,27 +303,55 @@ end
 # as in `lazy_sum(x[j] for j in J if group[j] == i)` in a constraint indexed
 # by `i`. Bind such references to the positions of the enclosing iterators, so
 # that each row reads them from the values of that row.
-Base.@nospecializeinfer function _bind_outer_filters(
+Base.@nospecializeinfer function _bind_outer_filter_arg(
     @nospecialize(expr),
     iterators::Vector{Iterator},
 )
     if expr isa MOI.ScalarNonlinearFunction
-        args = Any[_bind_outer_filters(arg, iterators) for arg in expr.args]
-        return MOI.ScalarNonlinearFunction(expr.head, args)
+        return _bind_outer_filters(expr, iterators)
     elseif expr isa PolynomialFunction
-        func = _bind_outer_filters(expr.func, iterators)
-        return typeof(expr)(func)
+        return _bind_outer_filters(expr, iterators)
     elseif expr isa SumGenerator
-        func = _bind_outer_filters(expr.func, expr.iterators)
-        return typeof(expr)(func, expr.iterators)
+        return _bind_outer_filters(expr, iterators)
     elseif expr isa FilteredSumGenerator
-        return typeof(expr)(
-            _bind_outer_filters(expr.func, expr.iterators),
-            expr.iterators,
-            _bind_filter(expr.filter, expr.iterators, iterators),
-        )
+        return _bind_outer_filters(expr, iterators)
     end
     return expr
+end
+
+function _bind_outer_filters(
+    expr::MOI.ScalarNonlinearFunction,
+    iterators::Vector{Iterator},
+)::MOI.ScalarNonlinearFunction
+    args = Any[_bind_outer_filter_arg(arg, iterators) for arg in expr.args]
+    return MOI.ScalarNonlinearFunction(expr.head, args)
+end
+
+function _bind_outer_filters(
+    expr::PolynomialFunction{F},
+    iterators::Vector{Iterator},
+) where {F}
+    func = _bind_outer_filters(expr.func, iterators)
+    return PolynomialFunction{F}(func)
+end
+
+function _bind_outer_filters(
+    expr::SumGenerator{F},
+    ::Vector{Iterator},
+) where {F}
+    func = _bind_outer_filters(expr.func, expr.iterators)
+    return SumGenerator{F}(func, expr.iterators)
+end
+
+function _bind_outer_filters(
+    expr::FilteredSumGenerator{F},
+    iterators::Vector{Iterator},
+) where {F}
+    return FilteredSumGenerator{F}(
+        _bind_outer_filters(expr.func, expr.iterators),
+        expr.iterators,
+        _bind_filter(expr.filter, expr.iterators, iterators)::FilterExpression,
+    )
 end
 
 Base.@nospecializeinfer function _bind_filter(
