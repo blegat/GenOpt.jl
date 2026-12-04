@@ -93,6 +93,28 @@ function test_add_constraints_without_bridges()
     return
 end
 
+function test_add_constraints_column_backed()
+    model = JuMP.Model()
+    JuMP.@variable(model, x[1:2])
+    i = GenOpt.iterator(1:2)
+    expr = 2.0 * x[[2, 1][i]]
+    F = MOI.ScalarAffineFunction{Float64}
+    # Build the MOI function directly from the template's column-backed
+    # iterators so the scalar bridge fallback must read from them.
+    f = GenOpt.FunctionGenerator{F}(
+        JuMP.moi_function(expr.expr),
+        expr.iterators,
+    )
+    inner = JuMP.backend(model)
+    indices = GenOpt.add_constraints(inner, f, MOI.GreaterThan(1.0))
+    @test length(indices) == 2
+    for (ci, xj) in zip(indices, reverse(x))
+        @test MOI.get(inner, MOI.ConstraintFunction(), ci) ≈
+              2.0 * JuMP.index(xj)
+    end
+    return
+end
+
 function test_runtests_simple()
     # x[i] - 1 >= 0 for i in 1..3
     # normalize_and_add moves constant to set: 1.0*x[i] + 0.0 >= 1.0
