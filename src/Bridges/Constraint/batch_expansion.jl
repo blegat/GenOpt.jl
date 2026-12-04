@@ -906,11 +906,11 @@ _try_batch_constraints(_, ::FunctionGenerator, _) = nothing
 function _try_batch_constraints(
     model,
     func::FunctionGenerator{F},
-    set::S,
+    sets::Union{S,AbstractVector{S}},
 ) where {
     T,
     F<:Union{MOI.ScalarAffineFunction{T},MOI.ScalarQuadraticFunction{T}},
-    S,
+    S<:MOI.AbstractScalarSet,
 }
     if !(T === Float32 || T === Float64 || T === BigFloat)
         return nothing
@@ -924,7 +924,7 @@ function _try_batch_constraints(
        (F <: MOI.ScalarAffineFunction && !isempty(plan.quadratic))
         return nothing
     end
-    return _batch_add_constraints(model, plan, F, set, context.rows)
+    return _batch_add_constraints(model, plan, F, sets, context.rows)
 end
 
 # Bound temporary function storage while retaining a single prepared plan.
@@ -934,9 +934,9 @@ function _batch_add_constraints(
     model,
     plan::_BatchPolynomial{T},
     ::Type{F},
-    set::S,
+    sets::Union{S,AbstractVector{S}},
     rows,
-) where {T,F,S}
+) where {T,F,S<:MOI.AbstractScalarSet}
     constraints = Vector{MOI.ConstraintIndex{F,S}}(undef, rows)
     for first_row in 1:_BATCH_ROWS:rows
         count = min(_BATCH_ROWS, rows - first_row + 1)
@@ -971,17 +971,18 @@ function _batch_add_constraints(
                 offset,
             )
         end
-        sets = Vector{S}(undef, count)
+        normalized_sets = Vector{S}(undef, count)
         for row in eachindex(functions)
             # Each function is fresh and owned by this batch, so normalization
             # can remove its constant without copying all its term vectors.
-            functions[row], sets[row] = MOI.Utilities.normalize_constant(
-                functions[row],
-                set;
-                allow_modify_function = true,
-            )
+            functions[row], normalized_sets[row] =
+                MOI.Utilities.normalize_constant(
+                    functions[row],
+                    _row_set(sets, offset + row);
+                    allow_modify_function = true,
+                )
         end
-        indices = MOI.add_constraints(model, functions, sets)
+        indices = MOI.add_constraints(model, functions, normalized_sets)
         copyto!(constraints, first_row, indices, 1, count)
     end
     return constraints

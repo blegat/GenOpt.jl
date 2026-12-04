@@ -191,13 +191,35 @@ function MOI.output_dimension(f::FunctionGenerator)
     return prod(length, f.iterators)
 end
 
+function MOI.Utilities.scalar_type(::Type{FunctionGenerator{F}}) where {F}
+    return F
+end
+
 function MOI.Utilities.is_coefficient_type(
-    ::Type{<:FunctionGenerator},
+    ::Type{FunctionGenerator{F}},
     ::Type{T},
-) where {T}
-    # Return false so standard MOI bridges (ScalarizeBridge, FlipSignBridge, etc.)
-    # don't try to handle FunctionGenerator. Only FunctionGeneratorBridge should.
-    return false
+) where {F,T}
+    return MOI.Utilities.is_coefficient_type(F, T)
+end
+
+# Generic bridges ask for these result types while building the bridge graph.
+# The result of each operation is still a generator of the promoted rows.
+function MOI.Utilities.promote_operation(
+    ::typeof(-),
+    ::Type{T},
+    ::Type{FunctionGenerator{F}},
+) where {T,F}
+    return FunctionGenerator{MOI.Utilities.promote_operation(-, T, F)}
+end
+
+function MOI.Utilities.promote_operation(
+    ::typeof(-),
+    ::Type{T},
+    ::Type{FunctionGenerator{F}},
+    ::Type{V},
+) where {T,F,V<:Union{AbstractVector{T},MOI.VectorOfVariables}}
+    G = MOI.Utilities.scalar_type(V)
+    return FunctionGenerator{MOI.Utilities.promote_operation(-, T, F, G)}
 end
 
 struct SumGenerator{F} <: MOI.AbstractScalarFunction
