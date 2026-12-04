@@ -103,9 +103,9 @@ Base.@nospecializeinfer function _iterator_row(
     return @inbounds getindex(values, i)
 end
 
-function Base.show(io::IO, it::Iterator)
-    # The identity is an implementation detail.
-    print(io, typeof(it), "(")
+function Base.show(io::IO, it::Iterator{T}) where {T}
+    # Display the row type without exposing the storage type or identity.
+    print(io, Iterator, "{", T, "}(")
     show(io, it.values)
     return print(io, ")")
 end
