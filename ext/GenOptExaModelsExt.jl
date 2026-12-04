@@ -134,10 +134,10 @@ function MOI.add_constraint(
         offsets = _offsets(lengths)
         outer_data = _data(f.iterators)
         add_sum =
-            (sum, sign) -> _add_filtered_sum!(
+            (sum, coefficient) -> _add_filtered_sum!(
                 bins,
                 sum,
-                sign,
+                coefficient,
                 f.iterators,
                 outer_data,
                 offsets,
@@ -159,23 +159,29 @@ function MOI.add_constraint(
     return MOI.ConstraintIndex{typeof(f),typeof(s)}(row)
 end
 
-# Each additive filtered sum becomes its own indexed augmentation.
+# Each filtered sum that is a linear term of the constraint becomes its own
+# indexed augmentation, scaled by the product of the constant factors and
+# signs on its path.
 function _constraint_expression(
     f::MOI.ScalarNonlinearFunction,
     offsets,
     add_sum,
-    sign,
+    coefficient,
 )
     if f.head == :+ || f.head == :-
-        args = (
-            _constraint_expression(
-                arg,
-                offsets,
-                add_sum,
-                f.head == :- && (i > 1 || length(f.args) == 1) ? -sign : sign,
-            ) for (i, arg) in enumerate(f.args)
-        )
+        args = map(enumerate(f.args)) do (i, arg)
+            negated = f.head == :- && (i > 1 || length(f.args) == 1)
+            c = negated ? -coefficient : coefficient
+            return _constraint_expression(arg, offsets, add_sum, c)
+        end
         return getfield(MOI.Nonlinear, f.head)(args...)
+    end
+    if f.head == :* && count(arg -> !(arg isa Number), f.args) == 1
+        factor = prod(arg for arg in f.args if arg isa Number)
+        term = only(arg for arg in f.args if !(arg isa Number))
+        expr =
+            _constraint_expression(term, offsets, add_sum, factor * coefficient)
+        return factor * expr
     end
     return exagen(f, offsets)
 end
@@ -184,18 +190,18 @@ function _constraint_expression(
     f::GenOpt.PolynomialFunction,
     offsets,
     add_sum,
-    sign,
+    coefficient,
 )
-    return _constraint_expression(f.func, offsets, add_sum, sign)
+    return _constraint_expression(f.func, offsets, add_sum, coefficient)
 end
 
 function _constraint_expression(
     f::GenOpt.FilteredSumGenerator,
     _,
     add_sum,
-    sign,
+    coefficient,
 )
-    add_sum(f, sign)
+    add_sum(f, coefficient)
     return 0
 end
 
@@ -224,7 +230,7 @@ end
 function _add_filtered_sum!(
     bins,
     f,
-    sign,
+    coefficient,
     outer_iters,
     outer_data,
     outer_offsets,
@@ -273,7 +279,12 @@ function _add_filtered_sum!(
         (d[inner] == outer_values[outer]) === true
     )
     expr = exagen(f.func, offsets)
-    _push_rows!(bins, sign == 1 ? expr : -expr, rows, sum(lengths))
+    _push_rows!(
+        bins,
+        isone(coefficient) ? expr : coefficient * expr,
+        rows,
+        sum(lengths),
+    )
     return
 end
 

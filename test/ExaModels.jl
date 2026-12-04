@@ -343,6 +343,33 @@ function test_hyperrectangle_bridge_selection()
     return
 end
 
+function test_scaled_filtered_constraint_sum()
+    group = [2, 1, 2, 2]
+    s(x, i) = GenOpt.lazy_sum(x[j] for j in 1:4 if group[j] == i)
+    for (build, expected) in [
+        # `-s` is stored as `-1.0 * s`.
+        ((x, y, i) -> y[i] + (-s(x, i))) => [7.0, 7.0, 30.0],
+        ((x, y, i) -> y[i] - 2 * s(x, i)) => [4.0, -6.0, 30.0],
+        # The factor also scales the other terms of the product.
+        ((x, y, i) -> 2 * (y[i] - s(x, i))) => [14.0, 14.0, 60.0],
+    ]
+        model = Model()
+        @variable(model, x[1:4])
+        @variable(model, y[1:3])
+        @constraint(
+            model,
+            [i in 1:3],
+            build(x, y, i) == 0,
+            container = GenOpt.ParametrizedArray,
+        )
+        m = ExaModels.ExaModel(model)
+        g = zeros(3)
+        ExaModels.cons!(m, [1.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0], g)
+        @test g == expected
+    end
+    return
+end
+
 function test_deferred_getindex()
     # `d[i + j]` involves two iterators so it is kept as a `getindex` of the
     # data which is not supported by the extension
