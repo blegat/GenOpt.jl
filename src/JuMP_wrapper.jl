@@ -157,7 +157,7 @@ end
 function JuMP.moi_function(f::ExprGenerator{E}) where {E}
     return FunctionGenerator{JuMP.moi_function_type(E)}(
         JuMP.moi_function(f.expr.expr),
-        f.expr.iterators,
+        _materialize!(f.expr.iterators),
     )
 end
 
@@ -170,7 +170,7 @@ function JuMP.moi_function(
 ) where {E}
     return FunctionGenerator{JuMP.moi_function_type(E)}(
         JuMP.moi_function(model, f.expr.expr),
-        f.expr.iterators,
+        _materialize!(f.expr.iterators),
     )
 end
 

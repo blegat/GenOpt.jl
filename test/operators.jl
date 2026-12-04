@@ -421,6 +421,20 @@ function test_independent_iterators_mapped_values()
     return
 end
 
+function test_mapped_iterator_columns()
+    i = GenOpt.iterator([1, 2])
+    key = [2, 1][i]
+    original = only(i.iterators)
+    value = ["a", "b"][key]
+    extended = only(i.iterators)
+    @test extended.values.columns[1] === original.values.columns[1]
+    @test extended.values.columns[2] === original.values.columns[2]
+    @test value.value_index == 3
+    @test GenOpt._materialize(original).values == [(1, 2), (2, 1)]
+    @test GenOpt._materialize(extended).values == [(1, 2, "b"), (2, 1, "a")]
+    return
+end
+
 function test_divergent_iterator_mappings()
     i = GenOpt.iterator([1, 2])
     j = GenOpt.iterator([1])

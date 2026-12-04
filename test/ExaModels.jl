@@ -203,6 +203,129 @@ function test_polynomial_leaf_unwrapping()
     return
 end
 
+function test_filtered_constraint_sum()
+    model = Model()
+    @variable(model, x[1:4])
+    @variable(model, y[1:3])
+    group = [2, 1, 2, 2]
+    @constraint(
+        model,
+        [i in 1:3],
+        y[i] - GenOpt.lazy_sum(2x[j] for j in 1:4 if group[j] == i) == i,
+        container = GenOpt.ParametrizedArray,
+    )
+    m = ExaModels.ExaModel(model)
+    @test m.meta.ncon == 3
+    @test sort([length(c.itr) for c in m.cons]) == [3, 3, 4]
+    g = zeros(3)
+    ExaModels.cons!(m, [1.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0], g)
+    @test g == [3.0, -8.0, 27.0]
+    return
+end
+
+function test_generator_hyperrectangle_bounds()
+    model = Model()
+    @variable(model, x[1:2])
+    lower, upper = [-1.0, -2.0], [3.0, 4.0]
+    @constraint(
+        model,
+        [i in 1:2],
+        lower[i] <= 2.0 * x[i] <= upper[i],
+        container = GenOpt.ParametrizedArray,
+    )
+    optimizer = ExaModels.Optimizer(nothing)
+    set_optimizer(model, () -> optimizer)
+    MOI.Utilities.attach_optimizer(backend(model))
+    @test optimizer.lcon == lower
+    @test optimizer.ucon == upper
+    @test length(optimizer.cons) == 1
+    return
+end
+
+function _grouped_balance(domain, filter; transform = identity)
+    model = Model()
+    @variable(model, x[1:4])
+    @variable(model, y[1:3])
+    c = @constraint(
+        model,
+        [i in 1:3],
+        y[i] -
+        transform(GenOpt.lazy_sum(x[j] for j in domain if filter(j, i))) ==
+        0,
+        container = GenOpt.ParametrizedArray,
+    )
+    return model, index(c.constraint)
+end
+
+function test_filtered_constraint_sum_reversed_symbol_keys()
+    groups, rows = [:b, :a, :b, :b], [:a, :b, :c]
+    function reversed_filter(j, i)
+        filter = groups[j] == rows[i]
+        reverse!(filter.args)
+        return filter
+    end
+    model, _ = _grouped_balance(1:4, reversed_filter)
+    g = zeros(3)
+    ExaModels.cons!(
+        ExaModels.ExaModel(model),
+        [1.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0],
+        g,
+    )
+    @test g == [7.0, 7.0, 30.0]
+    return
+end
+
+function test_filtered_constraint_sum_empty_domain()
+    group = [2, 1, 2, 2]
+    model, _ = _grouped_balance(Int[], (j, i) -> group[j] == i)
+    g = zeros(3)
+    ExaModels.cons!(
+        ExaModels.ExaModel(model),
+        [1.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0],
+        g,
+    )
+    @test g == [10.0, 20.0, 30.0]
+    return
+end
+
+function test_filtered_constraint_sum_rejected_inputs()
+    group = [2, 1, 2, 2]
+    err = ArgumentError(
+        "ExaModels requires an equality between inner and outer iterator " *
+        "values in an additive filtered sum",
+    )
+    model, _ = _grouped_balance(1:4, (j, _) -> group[j] == 2)
+    @test_throws err ExaModels.ExaModel(model)
+
+    k = GenOpt.iterator(1:3)
+    model, ci = _grouped_balance(1:4, (j, _) -> group[j] == k)
+    backend_model = backend(model)
+    f = MOI.get(backend_model, MOI.ConstraintFunction(), ci)
+    s = MOI.get(backend_model, MOI.ConstraintSet(), ci)
+    optimizer = ExaModels.Optimizer(nothing)
+    @test_throws err MOI.add_constraint(optimizer, f, s)
+    @test isempty(optimizer.cons)
+    @test isempty(optimizer.lcon)
+    @test isempty(optimizer.ucon)
+
+    model, ci = _grouped_balance(1:4, (j, i) -> group[j] == i)
+    f = MOI.get(backend(model), MOI.ConstraintFunction(), ci)
+    @test_throws(
+        DimensionMismatch("generator and constraint set dimensions differ"),
+        MOI.add_constraint(optimizer, f, MOI.Zeros(2)),
+    )
+
+    model, _ =
+        _grouped_balance(1:4, (j, i) -> group[j] == i; transform = x -> x^2)
+    @test_throws(
+        ArgumentError(
+            "ExaModels supports filtered sums only as additive constraint terms",
+        ),
+        ExaModels.ExaModel(model),
+    )
+    return
+end
+
 function test_deferred_getindex()
     # `d[i + j]` involves two iterators so it is kept as a `getindex` of the
     # data which is not supported by the extension

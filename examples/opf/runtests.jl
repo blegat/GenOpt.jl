@@ -1,7 +1,9 @@
 module TestOPF
 
 using Test
+import ExaModels
 import MathOptInterface as MOI
+import MadNLP
 import PGLib
 
 include(joinpath(@__DIR__, "model.jl"))
@@ -61,6 +63,15 @@ end
     generator = only(obj.func.args)
     @test generator isa SumGenerator{MOI.ScalarQuadraticFunction{Float64}}
     @test prod(it -> length(it.values), generator.iterators) == 3
+end
+
+@testset "ExaModels conversion and solve" begin
+    nlp = ExaModels.ExaModel(model)
+    @test nlp.meta.ncon == 28
+    @test sum(length(c.itr) for c in nlp.cons) > nlp.meta.ncon
+    stats = MadNLP.madnlp(nlp; print_level = MadNLP.ERROR)
+    @test stats.status == MadNLP.SOLVE_SUCCEEDED
+    @test stats.primal_feas <= 1e-7
 end
 
 end  # module TestOPF
