@@ -103,7 +103,11 @@ Base.@nospecializeinfer function _batch_make_axis(
 end
 function _batch_column(context::_BatchContext, index::Int, column::Int)
     return get!(context.columns, (index, column)) do
-        values = _batch_column_values(context.iterators[index].values, column)
+        rows = context.iterators[index].values
+        if !(rows isa Vector)
+            return nothing
+        end
+        values = _batch_column_values(rows, column)
         if values === nothing
             return nothing
         end
@@ -751,7 +755,7 @@ Base.@nospecializeinfer function _batch_polynomial(
     elseif expr isa MOI.ScalarNonlinearFunction && expr.head !== :getindex
         samples = Any[]
         for iterator in context.iterators
-            push!(samples, @inbounds @inline getindex(iterator.values, 1))
+            push!(samples, _iterator_row(iterator, 1))
         end
         if !_contains_variable(expr, samples)
             numeric = _batch_value(expr, context)

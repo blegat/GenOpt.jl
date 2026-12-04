@@ -64,10 +64,7 @@ function _add_constraints_scalar(
         for k in 1:nit
             # The positions stay within the lengths captured above. Inlining
             # Base's array read avoids dispatch on the erased element type.
-            values[k] = @inbounds @inline getindex(
-                func.iterators[k].values,
-                positions[k],
-            )
+            values[k] = _iterator_row(func.iterators[k], positions[k])
         end
         scalar_func = _build_function(F, func.func, values)
         ci = MOI.Utilities.normalize_and_add_constraint(
@@ -311,10 +308,7 @@ Base.@nospecializeinfer function _foreach_sum_term(
     values = Vector{Any}(undef, nit)
     for _ in 1:prod(sizes)
         for k in 1:nit
-            values[k] = @inbounds @inline getindex(
-                func.iterators[k].values,
-                positions[k],
-            )
+            values[k] = _iterator_row(func.iterators[k], positions[k])
         end
         if _sum_filter(func, values) && !f(func.func, values)
             return false

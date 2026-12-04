@@ -18,13 +18,33 @@ function Base.getindex(A::ContiguousArrayOfVariables, I::Integer...)
     return MOI.VariableIndex(index)
 end
 
+# Keep mapped data in separate columns until JuMP hands the iterator to MOI.
+# Each snapshot owns its tuple of columns and shares the existing vectors.
+struct _IteratorRows{T,C<:Tuple} <: AbstractVector{T}
+    columns::C
+    nrows::Int
+end
+
+function _IteratorRows(columns::Tuple)
+    T = Tuple{map(eltype, columns)...}
+    return _IteratorRows{T,typeof(columns)}(columns, length(first(columns)))
+end
+
+Base.IndexStyle(::Type{<:_IteratorRows}) = IndexLinear()
+Base.size(rows::_IteratorRows) = (rows.nrows,)
+
+@inline function Base.getindex(rows::_IteratorRows, i::Int)
+    @boundscheck checkbounds(rows, i)
+    return map(column -> @inbounds(column[i]), rows.columns)
+end
+
 """
     Iterator{T}
 
 An iterator over rows of template data. Mappings append columns without
 changing the earlier columns or the identity of the iterator.
 """
-struct Iterator{T,V<:AbstractVector{T}}
+struct Iterator{T,V<:Union{Vector{T},_IteratorRows{T}}}
     values::V
     identity::Base.RefValue{Nothing}
 end
@@ -38,25 +58,6 @@ function Iterator{T}(
 end
 Iterator(values::AbstractArray) = Iterator(vec(collect(values)))
 
-# Keep mapped data in separate columns until JuMP hands the iterator to MOI.
-# Each snapshot owns its tuple of columns and shares the existing vectors.
-struct _IteratorRows{T,C<:Tuple} <: AbstractVector{T}
-    columns::C
-end
-
-function _IteratorRows(columns::Tuple)
-    T = Tuple{map(eltype, columns)...}
-    return _IteratorRows{T,typeof(columns)}(columns)
-end
-
-Base.IndexStyle(::Type{<:_IteratorRows}) = IndexLinear()
-Base.size(rows::_IteratorRows) = size(first(rows.columns))
-
-@inline function Base.getindex(rows::_IteratorRows, i::Int)
-    @boundscheck checkbounds(rows, i)
-    return map(column -> @inbounds(column[i]), rows.columns)
-end
-
 _columns(rows::_IteratorRows) = rows.columns
 
 function _columns(rows::Vector)
@@ -66,7 +67,7 @@ end
 
 _materialize(it::Iterator) = it
 
-function _materialize(it::Iterator{T,<:_IteratorRows}) where {T}
+function _materialize(it::Iterator{T,<:_IteratorRows{T}}) where {T}
     return Iterator(collect(it.values), it.identity)
 end
 
@@ -79,9 +80,28 @@ end
 
 # Number of columns, i.e. the iterator's own value plus one per data mapping.
 _arity(it::Iterator) = length(first(it.values))
-_arity(it::Iterator{T,<:_IteratorRows}) where {T} = length(it.values.columns)
+_arity(it::Iterator{T,<:_IteratorRows{T}}) where {T} = length(it.values.columns)
 
-Base.length(it::Iterator) = length(it.values)
+@inline function Base.length(it::Iterator)
+    values = it.values
+    if values isa Vector
+        return length(values)
+    end
+    return (values::_IteratorRows).nrows
+end
+
+# A generator erases the iterator's storage type. Keep vector indexing
+# visible to inference and to the compiler when building a trimmed binary.
+Base.@nospecializeinfer function _iterator_row(
+    @nospecialize(it::Iterator),
+    i::Int,
+)
+    values = it.values
+    if values isa Vector
+        return @inbounds @inline getindex(values, i)
+    end
+    return @inbounds getindex(values, i)
+end
 
 function Base.show(io::IO, it::Iterator)
     # The identity is an implementation detail.
