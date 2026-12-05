@@ -128,35 +128,39 @@ function MOI.add_constraint(
             DimensionMismatch("generator and constraint set dimensions differ"),
         )
     end
+    ci = MOI.ConstraintIndex{typeof(f),typeof(s)}(row)
+    if isempty(l)
+        return ci
+    end
+    lengths = map(GenOpt._arity, f.iterators)
+    offsets = _offsets(lengths)
+    outer_data = _data(f.iterators)
+    # Nothing is added to `model` until every term is lowered, so an
+    # unsupported term leaves it unchanged.
     bins = ExaModelsMOI.Bin[]
-    if !isempty(l)
-        lengths = map(GenOpt._arity, f.iterators)
-        offsets = _offsets(lengths)
-        outer_data = _data(f.iterators)
-        add_sum =
-            (sum, coefficient) -> _add_filtered_sum!(
-                bins,
-                sum,
-                coefficient,
-                f.iterators,
-                outer_data,
-                offsets,
-                row,
-            )
-        expr = _constraint_expression(f.func, offsets, add_sum, 1)
-        if !(expr isa Number && iszero(expr))
-            _push_rows!(
-                bins,
-                expr,
-                ((d..., row + i - 1) for (i, d) in enumerate(outer_data)),
-                sum(lengths),
-            )
-        end
+    add_sum =
+        (sum, coefficient) -> _add_filtered_sum!(
+            bins,
+            sum,
+            coefficient,
+            f.iterators,
+            outer_data,
+            offsets,
+            row,
+        )
+    expr = _constraint_expression(f.func, offsets, add_sum, 1)
+    if !(expr isa Number && iszero(expr))
+        _push_rows!(
+            bins,
+            expr,
+            ((d..., row + i - 1) for (i, d) in enumerate(outer_data)),
+            sum(lengths),
+        )
     end
     append!(model.cons, bins)
     append!(model.lcon, l)
     append!(model.ucon, u)
-    return MOI.ConstraintIndex{typeof(f),typeof(s)}(row)
+    return ci
 end
 
 # Each filtered sum that is a linear term of the constraint becomes its own
@@ -219,10 +223,13 @@ end
 function _filter_column(value::GenOpt.IteratorValues, iterators, offsets)
     source = value.iterators[value.index.value]
     position = findfirst(it -> it.identity === source.identity, iterators)
-    if position !== nothing
-        return offsets[position] + value.value_index
+    if position === nothing
+        return nothing
     end
-    return nothing
+    # Mapping only appends columns, so the column recorded in `value` exists
+    # unless the generator holds an older, narrower copy of the iterator.
+    @assert value.value_index <= GenOpt._arity(iterators[position])
+    return offsets[position] + value.value_index
 end
 
 # The equality selects inner terms by key. Build a lookup once so this is a
