@@ -319,7 +319,46 @@ function test_filtered_constraint_sum_rejected_inputs()
         _grouped_balance(1:4, (j, i) -> group[j] == i; transform = x -> x^2)
     @test_throws(
         ArgumentError(
-            "ExaModels supports filtered sums only as additive constraint terms",
+            "ExaModels supports sums in constraints only as additive terms",
+        ),
+        ExaModels.ExaModel(model),
+    )
+    return
+end
+
+function test_unfiltered_constraint_sum()
+    model = Model()
+    @variable(model, x[1:4])
+    @variable(model, y[1:3])
+    @constraint(
+        model,
+        [i in 1:3],
+        y[i] - GenOpt.lazy_sum(x[j] for j in 1:4) == 0,
+        container = GenOpt.ParametrizedArray,
+    )
+    m = ExaModels.ExaModel(model)
+    @test m.meta.ncon == 3
+    # Each of the 3 rows gets the 4 terms of the sum.
+    @test sort([length(c.itr) for c in m.cons]) == [3, 3, 12]
+    g = zeros(3)
+    ExaModels.cons!(m, [1.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0], g)
+    @test g == [-6.0, 4.0, 14.0]
+    return
+end
+
+function test_non_additive_constraint_sum()
+    model = Model()
+    @variable(model, x[1:4])
+    @variable(model, y[1:3])
+    @constraint(
+        model,
+        [i in 1:3],
+        y[i] * GenOpt.lazy_sum(x[j] for j in 1:4) == 0,
+        container = GenOpt.ParametrizedArray,
+    )
+    @test_throws(
+        ArgumentError(
+            "ExaModels supports sums in constraints only as additive terms",
         ),
         ExaModels.ExaModel(model),
     )
