@@ -664,7 +664,7 @@ end
 # we want to transform the filter into an expression graph `==(i, j)`
 # We don't want to define a method `Base.:(==)(::IteratorValues, ::IteratorValues)`
 # as that method might be used in other places. So we create this wrapper type
-# and we allow ourself to define `Base.:(==)(::_Filtered, ::Any)`
+# and we allow ourself to define `Base.:(==)` when either side is a `_Filtered`
 struct _Filtered{I}
     iterator::I
 end
@@ -676,9 +676,16 @@ end
 Base.getindex(v::Array, i::_Filtered) = _Filtered(_getindex(v, i.iterator))
 Base.getindex(d::Dict, i::_Filtered) = _Filtered(_getindex(d, i.iterator))
 
-function Base.:(==)(i::_Filtered, j)
-    return FilterExpression(:(==), Any[i.iterator, j])
+_unfiltered(i) = i
+_unfiltered(i::_Filtered) = i.iterator
+
+function _filter_equality(i, j)
+    return FilterExpression(:(==), Any[_unfiltered(i), _unfiltered(j)])
 end
+
+Base.:(==)(i::_Filtered, j) = _filter_equality(i, j)
+Base.:(==)(i, j::_Filtered) = _filter_equality(i, j)
+Base.:(==)(i::_Filtered, j::_Filtered) = _filter_equality(i, j)
 
 # Base.Generator is slightly inconsistent:
 # If there is just one iterator, f and flt are univariate and take the unique iterator
