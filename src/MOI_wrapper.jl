@@ -79,7 +79,9 @@ function _materialize!(iterators)
 end
 
 # Number of columns, i.e. the iterator's own value plus one per data mapping.
-_arity(it::Iterator) = length(first(it.values))
+function _arity(it::Iterator{T}) where {T}
+    return isempty(it.values) ? fieldcount(T) : length(first(it.values))
+end
 _arity(it::Iterator{T,<:_IteratorRows{T}}) where {T} = length(it.values.columns)
 
 @inline function Base.length(it::Iterator)

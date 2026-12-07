@@ -242,13 +242,13 @@ function test_generator_hyperrectangle_bounds()
     return
 end
 
-function _grouped_balance(domain, filter; transform = identity)
+function _grouped_balance(domain, filter; rows = 1:3, transform = identity)
     model = Model()
     @variable(model, x[1:4])
     @variable(model, y[1:3])
     c = @constraint(
         model,
-        [i in 1:3],
+        [i in rows],
         y[i] -
         transform(GenOpt.lazy_sum(x[j] for j in domain if filter(j, i))) ==
         0,
@@ -285,6 +285,8 @@ function test_filtered_constraint_sum_empty_domain()
         g,
     )
     @test g == [10.0, 20.0, 30.0]
+    model, _ = _grouped_balance(1:4, (j, i) -> group[j] == i; rows = Int[])
+    @test ExaModels.ExaModel(model).meta.ncon == 0
     return
 end
 
