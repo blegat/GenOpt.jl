@@ -183,6 +183,11 @@ function test_container()
     @test_broken JuMP.isequal_canonical(con_expr, expr)
 end
 
+# Store the lookup result in the caller's Ref so it is used after measurement.
+function _allocated_getindex!(result, block, indices::Vararg{Any,N}) where {N}
+    return @allocated result[] = block[indices...]
+end
+
 function test_array_of_variables_container()
     model = Model()
     @variable(model, preceding)
@@ -198,7 +203,11 @@ function test_array_of_variables_container()
     @test_throws DimensionMismatch reshape(x, (5,))
     @test sprint(show, x) == "$(summary(x)) with offset 1"
     for block in (x, JuMP.moi_function(x))
-        @test block[3] == block[CartesianIndex(1, 2)]
+        for indices in ((3,), (1, 2), (CartesianIndex(1, 2),))
+            result = Ref(block[1])
+            @test _allocated_getindex!(result, block, indices...) == 0
+            @test result[] == block[3]
+        end
         @test_throws BoundsError block[0]
         @test_throws BoundsError block[end+1]
         @test_throws BoundsError block[3, 1]
