@@ -162,7 +162,7 @@ function test_container()
         x + d1[i] >= d2[i],
         container = ConstraintGroup
     )
-    @test con_ref isa GenOpt.ConstraintGroup
+    @test con_ref isa ConstraintGroup
     con = constraint_object(con_ref.constraint)
     @test con isa IteratedConstraint
     con_it_expr = jump_function(con)

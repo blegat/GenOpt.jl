@@ -313,8 +313,8 @@ Base.size(expr::ExprGenerator) = (prod(_size(expr)),)
     ConstraintGroup
 
 A group of indexed constraints represented by one JuMP vector constraint.
-Use `container = GenOpt.ConstraintGroup` with `@constraint`. The result holds
-the constraint reference and the iterators over its indices.
+After `using GenOpt`, pass `container = ConstraintGroup` to `@constraint`.
+The result holds the constraint reference and the iterators over its indices.
 """
 struct ConstraintGroup
     constraint::Any

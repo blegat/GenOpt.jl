@@ -6,7 +6,7 @@ import MathOptInterface as MOI
 include(joinpath(@__DIR__, "model.jl"))
 
 # The model is built with `N = 3` and `n = 9` so the 10 `@constraint` calls
-# using `container = GenOpt.ConstraintGroup` encode `9 + 9 * 3 == 36` scalar
+# using `container = ConstraintGroup` encode `9 + 9 * 3 == 36` scalar
 # equalities. The point of GenOpt is that they stay grouped as 10 generators
 # instead of being scalarized, so that is what we check here.
 const N, n = 3, 9

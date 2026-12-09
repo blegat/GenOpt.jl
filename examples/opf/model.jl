@@ -3,7 +3,7 @@
 #
 # We build the model straight from the `Dict`s that PowerModels returns, indexing the
 # variables by the PowerModels component ids (as PowerModels itself does — that gives JuMP
-# `DenseAxisArray`s). With `container = GenOpt.ConstraintGroup`, the index `i` is
+# `DenseAxisArray`s). With `container = ConstraintGroup`, the index `i` is
 # an iterator. GenOpt evaluates coefficient subexpressions (e.g. `c1..c8`) into
 # `IteratorValues`, so we only precompute data from PowerModels functions
 # (`calc_branch_y/t`) or data looked up at an iterator index.
@@ -79,7 +79,7 @@ function build_model(pm::Dict)
 
     ref_buses = collect(keys(ref[:ref_buses]))
 
-    container = GenOpt.ConstraintGroup
+    container = ConstraintGroup
 
     model = Model()
 
