@@ -11,6 +11,6 @@ GenOpt = {path = "../../.."}
 
 [compat]
 Bzip2_jll = "=1.0.9"
-GenOpt = "0.2"
+GenOpt = "0.3"
 MathOptInterface = "1.51"
 julia = "1.10"
