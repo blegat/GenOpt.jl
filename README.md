@@ -23,14 +23,14 @@ Pkg.add("GenOpt")
 
 ## Use with JuMP
 
-To create a group of constraints, give `ParametrizedArray` as `container` keyword:
+Use `container = ConstraintGroup` to group indexed constraints.
 ```julia
 using GenOpt
 @constraint(
     model,
     [i in 1:n],
     x[1, i] == x0[i],
-    container = ParametrizedArray,
+    container = ConstraintGroup,
 )
 ```
 To create a grouped sum, use `lazy_sum` as follows:
@@ -54,7 +54,7 @@ model = Model(HiGHS.Optimizer)
 add_bridge(model, GenOpt.FunctionGeneratorBridge)
 add_bridge(model, GenOpt.PolynomialFunctionBridge)
 @variable(model, x[1:4])
-@constraint(model, [i in 1:4], x[i] >= 0, container = ParametrizedArray)
+@constraint(model, [i in 1:4], x[i] >= 0, container = ConstraintGroup)
 @constraint(model, lazy_sum(x[i] + 1 for i in 1:4) <= 12)
 @objective(model, Min, lazy_sum((x[i] - i)^2 for i in 1:4))
 optimize!(model)
@@ -99,8 +99,8 @@ import MadNLP
 
 model = Model(() -> ExaModels.Optimizer(MadNLP.madnlp))
 @variable(model, x[1:4])
-@constraint(model, [i in 1:4], x[i] >= 2, container = ParametrizedArray)
-@constraint(model, [i in 1:4], x[i] <= 3, container = ParametrizedArray)
+@constraint(model, [i in 1:4], x[i] >= 2, container = ConstraintGroup)
+@constraint(model, [i in 1:4], x[i] <= 3, container = ConstraintGroup)
 @objective(model, Min, lazy_sum((x[i] - i)^2 for i in 1:4))
 optimize!(model)
 

@@ -392,7 +392,7 @@ function test_data_array_multiple_iterator_indices()
         model,
         [a in 0:1, b in 0:2],
         x >= data[3*a+b+1],
-        container = GenOpt.ParametrizedArray
+        container = ConstraintGroup
     )
     func = MOI.get(model, MOI.ConstraintFunction(), con_ref.constraint)
     @test func isa GenOpt.FunctionGenerator

@@ -44,7 +44,7 @@ function _quadrotor(; parameters::Bool = false)
     end
     @variable(model, x[1:(N+1), 1:n])
     @variable(model, u[1:N, 1:p])
-    c = GenOpt.ParametrizedArray
+    c = GenOpt.ConstraintGroup
     @constraint(model, [i in 1:n], x[1, i] == 0, container = c)
     @constraint(
         model,
@@ -129,7 +129,7 @@ function test_quadrotor()
 end
 
 function test_quadrotor_structure()
-    # The 10 `@constraint` with `container = GenOpt.ParametrizedArray` are 1
+    # The 10 `@constraint` with `container = GenOpt.ConstraintGroup` are 1
     # initial condition over `n = 9` and 9 dynamics over `N = 3`. They should
     # not be scalarized: each one should be a block augmenting the 36 rows.
     m = ExaModels.ExaModel(_quadrotor())
@@ -149,7 +149,7 @@ function test_single_sum_objective()
     N = 4
     model = Model()
     @variable(model, x[1:N])
-    c = GenOpt.ParametrizedArray
+    c = GenOpt.ConstraintGroup
     @constraint(model, [i in 1:N], x[i] >= 2, container = c)
     @constraint(model, [i in 1:N], x[i] <= 3, container = c)
     @objective(model, Min, GenOpt.lazy_sum((x[i] - i)^2 for i in 1:N))
@@ -212,7 +212,7 @@ function test_filtered_constraint_sum()
         model,
         [i in 1:3],
         y[i] - GenOpt.lazy_sum(2x[j] for j in 1:4 if group[j] == i) == i,
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     m = ExaModels.ExaModel(model)
     @test m.meta.ncon == 3
@@ -231,7 +231,7 @@ function test_generator_hyperrectangle_bounds()
         model,
         [i in 1:2],
         lower[i] <= 2.0 * x[i] <= upper[i],
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     optimizer = ExaModels.Optimizer(nothing)
     set_optimizer(model, () -> optimizer)
@@ -252,7 +252,7 @@ function _grouped_balance(domain, filter; rows = 1:3, transform = identity)
         y[i] -
         transform(GenOpt.lazy_sum(x[j] for j in domain if filter(j, i))) ==
         0,
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     return model, index(c.constraint)
 end
@@ -336,7 +336,7 @@ function test_unfiltered_constraint_sum()
         model,
         [i in 1:3],
         y[i] - GenOpt.lazy_sum(x[j] for j in 1:4) == 0,
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     m = ExaModels.ExaModel(model)
     @test m.meta.ncon == 3
@@ -356,7 +356,7 @@ function test_non_additive_constraint_sum()
         model,
         [i in 1:3],
         y[i] * GenOpt.lazy_sum(x[j] for j in 1:4) == 0,
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     @test_throws(
         ArgumentError(
@@ -401,7 +401,7 @@ function test_scaled_filtered_constraint_sum()
             model,
             [i in 1:3],
             build(x, y, i) == 0,
-            container = GenOpt.ParametrizedArray,
+            container = GenOpt.ConstraintGroup,
         )
         m = ExaModels.ExaModel(model)
         g = zeros(3)
@@ -420,7 +420,7 @@ function test_filtered_constraint_sum_swapped()
         model,
         [i in 1:3],
         y[i] - GenOpt.lazy_sum(2x[j] for j in 1:4 if i == group[j]) == i,
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     m = ExaModels.ExaModel(model)
     g = zeros(3)
