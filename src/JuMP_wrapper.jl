@@ -309,7 +309,14 @@ end
 
 Base.size(expr::ExprGenerator) = (prod(_size(expr)),)
 
-struct ParametrizedArray
+"""
+    ConstraintGroup
+
+A group of indexed constraints represented by one JuMP vector constraint.
+Use `container = GenOpt.ConstraintGroup` with `@constraint`. The result holds
+the constraint reference and the iterators over its indices.
+"""
+struct ConstraintGroup
     constraint::Any
     iterators::Any
 end
@@ -317,10 +324,10 @@ end
 function JuMP.Containers.container(
     f::Function,
     indices::JuMP.Containers.VectorizedProductIterator,
-    ::Type{ParametrizedArray},
+    ::Type{ConstraintGroup},
 )
     its = iterators(indices.prod.iterators)
-    return ParametrizedArray(f(its...), its)
+    return ConstraintGroup(f(its...), its)
 end
 
 function JuMP.build_constraint(

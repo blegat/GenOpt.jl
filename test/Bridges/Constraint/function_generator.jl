@@ -1027,7 +1027,7 @@ function test_correlated_filter_constraint_group()
         model,
         [i in 1:3],
         y[i] - GenOpt.lazy_sum(2x[j] for j in 1:4 if group[j] == i) == i,
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     JuMP.optimize!(model)
     @test JuMP.termination_status(model) == MOI.OPTIMAL
@@ -1045,7 +1045,7 @@ function test_correlated_filter_nonlinear_expansion()
         model,
         [i in 1:3],
         sin(y[i]) - GenOpt.lazy_sum(x[j] for j in 1:4 if group[j] == i) == 0,
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     F = GenOpt.FunctionGenerator{MOI.ScalarNonlinearFunction}
     backend = JuMP.backend(model)
@@ -1241,7 +1241,7 @@ function test_constraint_indexed_over_dict_keys()
         model,
         [i in keys(demand)],
         x[i, 1] >= demand[i],
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     JuMP.optimize!(model)
     @test JuMP.termination_status(model) == MOI.OPTIMAL
@@ -1511,7 +1511,7 @@ function test_jump_hyperrectangle()
         model,
         [i in 1:3],
         l[i] <= x[a[i]] - x[b[i]] <= u[i],
-        container = GenOpt.ParametrizedArray,
+        container = GenOpt.ConstraintGroup,
     )
     JuMP.@objective(model, Max, x[1] - x[3])
     JuMP.optimize!(model)

@@ -60,7 +60,7 @@ function JuMP.function_string(mime, a::ExprGenerator)
     return JuMP.function_string(mime, a.expr)
 end
 
-function Base.show(io::IO, ::MIME"text/latex", a::ParametrizedArray)
+function Base.show(io::IO, ::MIME"text/latex", a::ConstraintGroup)
     return show(io, a)
 end
 

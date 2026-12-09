@@ -141,7 +141,7 @@ function test_variable_not_owned()
         other,
         [i in 1:3],
         x[i] >= 0,
-        container = ParametrizedArray
+        container = ConstraintGroup
     )
     return
 end
@@ -160,17 +160,18 @@ function test_container()
         model,
         [i in keys],
         x + d1[i] >= d2[i],
-        container = ParametrizedArray
+        container = ConstraintGroup
     )
+    @test con_ref isa GenOpt.ConstraintGroup
     con = constraint_object(con_ref.constraint)
     @test con isa IteratedConstraint
     con_it_expr = jump_function(con)
     @test con_it_expr isa ExprGenerator
     con_expr = con_it_expr.expr.expr
     @test sprint(show, con_ref) ==
-          "$ParametrizedArray(((x + getindex($IteratorIndex(1), 2)) - getindex($IteratorIndex(1), 3)) - 0, $Iterator{Tuple{Symbol, Int64, Real}}(Tuple{Symbol, Int64, Real}[(:a, -1, π), (:b, 1, 0.0)]) ∈ MathOptInterface.Nonnegatives(2), $IteratorValues{Symbol}[iterator([:a, :b])])"
+          "$ConstraintGroup(((x + getindex($IteratorIndex(1), 2)) - getindex($IteratorIndex(1), 3)) - 0, $Iterator{Tuple{Symbol, Int64, Real}}(Tuple{Symbol, Int64, Real}[(:a, -1, π), (:b, 1, 0.0)]) ∈ MathOptInterface.Nonnegatives(2), $IteratorValues{Symbol}[iterator([:a, :b])])"
     @test sprint(show, MIME"text/latex"(), con_ref) ==
-          "$ParametrizedArray(((x + getindex($IteratorIndex(1), 2)) - getindex($IteratorIndex(1), 3)) - 0, $Iterator{Tuple{Symbol, Int64, Real}}(Tuple{Symbol, Int64, Real}[(:a, -1, π), (:b, 1, 0.0)]) ∈ MathOptInterface.Nonnegatives(2), $IteratorValues{Symbol}[iterator([:a, :b])])"
+          "$ConstraintGroup(((x + getindex($IteratorIndex(1), 2)) - getindex($IteratorIndex(1), 3)) - 0, $Iterator{Tuple{Symbol, Int64, Real}}(Tuple{Symbol, Int64, Real}[(:a, -1, π), (:b, 1, 0.0)]) ∈ MathOptInterface.Nonnegatives(2), $IteratorValues{Symbol}[iterator([:a, :b])])"
     @test sprint(show, con_expr) ==
           "((x + getindex($IteratorIndex(1), 2)) - getindex($IteratorIndex(1), 3)) - 0"
     @test sprint(show, MIME"text/latex"(), con_expr) ==
@@ -273,7 +274,7 @@ function test_generator_getindex()
         model,
         [i in 1:2, j in 1:3],
         x >= 10 * i + j,
-        container = ParametrizedArray,
+        container = ConstraintGroup,
     )
     gen = constraint_object(con_ref.constraint).func
     @test gen isa ExprGenerator
@@ -285,7 +286,7 @@ function test_generator_getindex()
     return
 end
 
-# Interval constraint `lb[i] <= f(i) <= ub[i]` under `container = ParametrizedArray`.
+# Interval constraint `lb[i] <= f(i) <= ub[i]` under `container = ConstraintGroup`.
 #
 # Why it is useful: range constraints whose bounds depend on the index (an angle/pressure/
 # temperature window) are routine. The whole family must become a single `FunctionGenerator`
@@ -299,7 +300,7 @@ function test_per_element_interval_bounds()
         model,
         [i in 1:2],
         lb[i] <= x[i, 1] <= ub[i],
-        container = ParametrizedArray,
+        container = ConstraintGroup,
     )
     b = backend(model)
     types = MOI.get(b, MOI.ListOfConstraintTypesPresent())
@@ -324,13 +325,13 @@ function test_constant_interval_bounds()
         model,
         [i in 1:2],
         1 <= x[i, 1] <= ub[i],
-        container = ParametrizedArray,
+        container = ConstraintGroup,
     )
     @constraint(
         model,
         [i in 1:2],
         -1 <= x[i, 1] <= 2,
-        container = ParametrizedArray,
+        container = ConstraintGroup,
     )
     b = backend(model)
     types = MOI.get(b, MOI.ListOfConstraintTypesPresent())
@@ -365,7 +366,7 @@ function test_list_of_constraint_types()
         model,
         [i in 1:2],
         x[i, 1] >= b[i],
-        container = ParametrizedArray,
+        container = ConstraintGroup,
     )
     # Goes through `jump_function_type(::FunctionGenerator)`; the container constraint is
     # reported at the JuMP level as an `ExprGenerator`.
