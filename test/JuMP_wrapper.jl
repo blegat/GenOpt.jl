@@ -183,6 +183,22 @@ function test_container()
     @test_broken JuMP.isequal_canonical(con_expr, expr)
 end
 
+function test_array_of_variables_container()
+    model = Model()
+    @variable(model, x[1:2, 1:3], container = GenOpt.ArrayOfVariables)
+    @test x isa GenOpt.ArrayOfVariables{Float64,2}
+    @test x isa GenOpt.AbstractJuMPMatrix{VariableRef}
+    @test variable_ref_type(x) === VariableRef
+    @test size(x) == (2, 3)
+    @test name(x[2, 3]) == "x[2,3]"
+    y = reshape(x, (6,))
+    @test y isa GenOpt.AbstractJuMPVector{VariableRef}
+    @test y[4] == x[2, 2]
+    @test_throws DimensionMismatch reshape(x, (5,))
+    @test sprint(show, x) == "$(summary(x)) with offset 0"
+    return
+end
+
 function test_generator_variable_ownership()
     model, other = Model(), Model()
     @variable(model, x[1:2])

@@ -38,12 +38,25 @@ function JuMP.moi_function(
 end
 JuMP.jump_function(_, i::Union{IteratorInExpr,IteratorIndex}) = i
 
+"""
+    abstract type AbstractJuMPArray{T,N} <: AbstractArray{T,N} end
+
+Equivalent of `JuMP.AbstractJuMPScalar` for arrays: an array of JuMP
+expressions that should be kept as a single array instead of being treated
+element by element. Packages such as ArrayDiff define array operations on it.
+"""
+abstract type AbstractJuMPArray{T,N} <: AbstractArray{T,N} end
+
+const AbstractJuMPVector{T} = AbstractJuMPArray{T,1}
+
+const AbstractJuMPMatrix{T} = AbstractJuMPArray{T,2}
+
 struct ArrayOfVariables{
     T,
     N,
     V<:JuMP.AbstractVariableRef,
     M<:JuMP.AbstractModel,
-} <: AbstractArray{V,N}
+} <: AbstractJuMPArray{V,N}
     model::M
     offset::Int64
     size::NTuple{N,Int64}
@@ -73,6 +86,22 @@ function ArrayOfVariables(
 end
 
 Base.size(array::ArrayOfVariables) = array.size
+
+function JuMP.variable_ref_type(::Type{<:ArrayOfVariables{T,N,V}}) where {T,N,V}
+    return V
+end
+
+function Base.reshape(array::ArrayOfVariables{T}, size::Dims) where {T}
+    if prod(size) != length(array)
+        throw(
+            DimensionMismatch(
+                "Cannot reshape an array of $(length(array)) variables " *
+                "into size $size",
+            ),
+        )
+    end
+    return ArrayOfVariables{T,length(size)}(array.model, array.offset, size)
+end
 # Restricting to integers lets `Base` handle other indices, e.g.,
 # `CartesianIndex` which JuMP uses when iterating in `check_belongs_to_model`
 function Base.getindex(A::ArrayOfVariables{T,N,V}, I::Integer...) where {T,N,V}
@@ -143,6 +172,17 @@ end
 function to_generator(array::Array{V,N}) where {V<:JuMP.AbstractVariableRef,N}
     T = JuMP.value_type(V)
     return convert(ArrayOfVariables{T,N}, array)
+end
+
+# Allows `@variable(model, x[1:m, 1:n], container = ArrayOfVariables)`.
+function JuMP.Containers.container(
+    f::Function,
+    indices::JuMP.Containers.VectorizedProductIterator{
+        NTuple{N,Base.OneTo{Int}},
+    },
+    ::Type{ArrayOfVariables},
+) where {N}
+    return to_generator(JuMP.Containers.container(f, indices, Array))
 end
 
 struct ExprGenerator{E,V<:JuMP.AbstractVariableRef} <:
