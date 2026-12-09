@@ -14,7 +14,7 @@ Base.copy(array::ContiguousArrayOfVariables) = array
 Base.size(array::ContiguousArrayOfVariables) = array.size
 
 function Base.getindex(A::ContiguousArrayOfVariables, I::Integer...)
-    index = A.offset + Base._to_linear_index(CartesianIndices(A.size), I...)
+    index = A.offset + LinearIndices(A)[I...]
     return MOI.VariableIndex(index)
 end
 

@@ -185,6 +185,7 @@ end
 
 function test_array_of_variables_container()
     model = Model()
+    @variable(model, preceding)
     @variable(model, x[1:2, 1:3], container = GenOpt.ArrayOfVariables)
     @test x isa GenOpt.ArrayOfVariables{Float64,2}
     @test x isa GenOpt.AbstractJuMPMatrix{VariableRef}
@@ -195,7 +196,14 @@ function test_array_of_variables_container()
     @test y isa GenOpt.AbstractJuMPVector{VariableRef}
     @test y[4] == x[2, 2]
     @test_throws DimensionMismatch reshape(x, (5,))
-    @test sprint(show, x) == "$(summary(x)) with offset 0"
+    @test sprint(show, x) == "$(summary(x)) with offset 1"
+    for block in (x, JuMP.moi_function(x))
+        @test block[3] == block[CartesianIndex(1, 2)]
+        @test_throws BoundsError block[0]
+        @test_throws BoundsError block[end+1]
+        @test_throws BoundsError block[3, 1]
+        @test_throws BoundsError block[CartesianIndex(0, 2)]
+    end
     return
 end
 
