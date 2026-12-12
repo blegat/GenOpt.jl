@@ -122,3 +122,48 @@ optimize!(model)
 
 See the [quadrotor](examples/quadrotor) and [optimal power flow](examples/opf)
 examples for larger models.
+
+## Use a DifferentiationInterface backend with Ipopt or NLopt
+
+Load DifferentiationInterface and the AD package you want to use, then set the
+optimizer attribute before adding variables or constraints.
+
+```julia
+using GenOpt, JuMP
+import DifferentiationInterface as DI
+import ForwardDiff, Ipopt
+
+model = Model(Ipopt.Optimizer)
+set_attribute(
+    model, MOI.AutomaticDifferentiationBackend(),
+    GenOpt.DifferentiationBackend(DI.AutoForwardDiff()),
+)
+@variable(model, x[1:4], start = 1.0)
+@constraint(model, [i in 1:4], x[i]^2 <= 25, container = ConstraintGroup)
+@objective(model, Min, lazy_sum((x[i] - i)^2 for i in 1:4))
+optimize!(model)
+```
+
+The backend prepares a scalar function of the variables used by one row, then
+reuses its DI preparation across the group. It assembles the sparse Jacobian
+and lower triangle of the weighted Lagrangian Hessian in solver variable
+order. Additive lazy sums share preparations across their terms. Equality
+filters in bus-balance constraints join generators and arcs to their buses.
+
+`hessian_backend` selects the DI backend for second derivatives. Its default
+is the first-order backend. Use `hessian_backend = nothing` for first-order
+solves, including NLopt with `"algorithm" => :LD_SLSQP`. The chosen engines
+must support DI gradients or Hessians of scalar Julia functions with a
+`Constant` context. The evaluator supports built-in nonlinear operators
+and uses Float64 solver buffers on the CPU. A nonlinear operation
+enclosing a lazy sum is differentiated as a complete row so its mixed second
+derivatives are retained.
+
+NLopt 1.3.0 accepts grouped constraints with ordinary MOI objectives. A
+top-level GenOpt objective requires NLopt's custom-objective forwarding.
+Reading grouped constraint primals or duals from Ipopt requires its generic
+constraint-result getters.
+
+Run the [ACOPF benchmark](examples/opf/benchmark_di.jl) with the test
+environment to compare grouped AD, expanded rows, and MOI SymbolicMode.
+The ExaModels CPU comparison also uses NLPModelsIpopt.

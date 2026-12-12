@@ -10,12 +10,15 @@ MathOptInterface = "b8f27783-ece8-5eb3-8dc8-9495eed66fee"
 MutableArithmetics = "d8a4904e-b15c-11e9-3269-09a3773c0cb0"
 
 [weakdeps]
+DifferentiationInterface = "a0c0ee7d-e4b9-4e03-894e-1c5f64a51d63"
 ExaModels = "1037b233-b668-4ce9-9b63-f9f681f55dd2"
 
 [extensions]
+GenOptDifferentiationInterfaceExt = "DifferentiationInterface"
 GenOptExaModelsExt = ["ExaModels", "MathOptInterface"]
 
 [compat]
+DifferentiationInterface = "0.7"
 ExaModels = "0.12.1, 0.14, 0.15"
 JSON = "1"
 JuMP = "1.29"

@@ -220,18 +220,6 @@ function _push_rows!(bins, expr, rows, width)
     return
 end
 
-function _filter_column(value::GenOpt.IteratorValues, iterators, offsets)
-    source = value.iterators[value.index.value]
-    position = findfirst(it -> it.identity === source.identity, iterators)
-    if position === nothing
-        return nothing
-    end
-    # Mapping only appends columns, so the column recorded in `value` exists
-    # unless the generator holds an older, narrower copy of the iterator.
-    @assert value.value_index <= GenOpt._arity(iterators[position])
-    return offsets[position] + value.value_index
-end
-
 function _add_sum!(
     bins,
     f,
@@ -275,45 +263,23 @@ function _sum_rows(
     outer_offsets,
     row,
 )
-    filter = f.filter
-    if filter.head != :(==) ||
-       length(filter.args) != 2 ||
-       !all(arg -> arg isa GenOpt.IteratorValues, filter.args)
+    fields = GenOpt._join_fields(f, outer_iters)
+    if fields === nothing
         throw(
             ArgumentError(
                 "ExaModels requires an equality between inner and outer iterator values in an additive filtered sum",
             ),
         )
     end
-    lhs, rhs = filter.args
-    inner = _filter_column(lhs, f.iterators, offsets)
-    outer = _filter_column(rhs, outer_iters, outer_offsets)
-    if inner === nothing || outer === nothing
-        inner = _filter_column(rhs, f.iterators, offsets)
-        outer = _filter_column(lhs, outer_iters, outer_offsets)
-    end
-    if inner === nothing || outer === nothing
-        throw(
-            ArgumentError(
-                "ExaModels requires an equality between inner and outer iterator values in an additive filtered sum",
-            ),
-        )
-    end
-    by_key = Dict{Any,Vector{eltype(data)}}()
-    for d in data
-        key = _filter_key(d[inner])
-        push!(get!(Vector{eltype(data)}, by_key, key), d)
-    end
-    empty_terms = eltype(data)[]
-    return (
-        (d..., row + i - 1) for (i, outer_values) in enumerate(outer_data) for
-        d in get(by_key, _filter_key(outer_values[outer]), empty_terms) if
-        (d[inner] == outer_values[outer]) === true
+    (i, j), (k, l) = fields
+    pairs = GenOpt._equality_join(
+        data,
+        outer_data,
+        d -> d[offsets[i]+j],
+        d -> d[outer_offsets[k]+l],
     )
+    return ((data[t]..., row + r - 1) for (t, r) in pairs)
 end
-
-_filter_key(x) = x
-_filter_key(x::Number) = iszero(x) ? 0 : x
 
 function exagen(::Union{GenOpt.SumGenerator,GenOpt.FilteredSumGenerator}, _)
     return throw(

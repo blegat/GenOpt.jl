@@ -275,6 +275,20 @@ function test_filtered_constraint_sum_reversed_symbol_keys()
     return
 end
 
+function test_filtered_constraint_sum_numeric_keys()
+    keys = [-0.0, 0.0, 1.0, NaN]
+    rows = [0.0, 1.0, NaN]
+    model, _ = _grouped_balance(1:4, (j, i) -> keys[j] == rows[i])
+    g = zeros(3)
+    ExaModels.cons!(
+        ExaModels.ExaModel(model),
+        [1.0, 3.0, 5.0, 7.0, 10.0, 20.0, 30.0],
+        g,
+    )
+    @test g == [6.0, 15.0, 30.0]
+    return
+end
+
 function test_filtered_constraint_sum_empty_domain()
     group = [2, 1, 2, 2]
     model, _ = _grouped_balance(Int[], (j, i) -> group[j] == i)
